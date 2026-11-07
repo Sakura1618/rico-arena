@@ -10,7 +10,8 @@
 | RL 训练 | 自研批量环境 + PyTorch PPO | 端到端 214 万～348 万步/秒，超过验收线 | 依赖 PufferLib：要 nvcc，环境要改写成 C 接口 |
 | RL 环境 | WSL2 Ubuntu 24.04 | PyTorch 2.15 + sm_120 已跑通 | 原生 Windows，保留为备选 |
 | 编译型 bot | Wasmtime + fuel | 开销 4.5%，用量确定 | 真实时间预算 |
-| JS bot | 源码插桩计 gas + 虚拟时钟 | 开销 9%～14%，用量确定 | QuickJS on WASM：解释执行，速度达不到现有 bot 的需要（未实测，属判断） |
+| JS bot | 源码插桩计 gas + 虚拟时钟 | 开销 9%～14%，用量确定 | QuickJS on WASM：解释执行，搜索型 bot 会慢很多（未实测，属判断） |
+| 旧 bot 适配 | 暂缓到项目完成后，陪练和基线用自写脚本 bot | 用户决定：17 个 bot 体量大，适配工作量大 | 首版就做 v1 接口适配层 |
 
 ## 算力预算换算
 
