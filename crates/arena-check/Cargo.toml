@@ -1,0 +1,12 @@
+[package]
+name = "arena-check"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Kernel verification: invariant fuzzing, throughput benchmark, golden hashes."
+
+[dependencies]
+arena-core = { path = "../arena-core" }
+
+[lints]
+workspace = true

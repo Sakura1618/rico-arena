@@ -1,0 +1,17 @@
+[package]
+name = "arena-wasm"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Browser binding of the kernel: debug page and cross-target hash checks."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+arena-core = { path = "../arena-core" }
+
+# Exported symbols need #[no_mangle], which the unsafe_code lint covers. The workspace
+# forbids unsafe code; here it is denied and allowed only on the export functions.
+[lints.rust]
+unsafe_code = "deny"

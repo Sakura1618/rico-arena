@@ -1,0 +1,185 @@
+<title>RicoArena 试玩台</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&family=Barlow:wght@400;500&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: playfield fills the left; a narrow instrument panel on the right; stacks below 900px. */
+:root {
+  --bg: #e9eef1;
+  --panel: #f7f9fa;
+  --ink: #1c252c;
+  --muted: #5a6872;
+  --line: #d0d8dd;
+  --floor: #dfe6e9;
+  --grid: #d2dade;
+  --void: #c3ccd1;
+  --wall: #26323a;
+  --accent: #2c6a8a;
+  --accent-ink: #ffffff;
+  --seat0: #c27612;
+  --seat1: #23877b;
+  --seat2: #8b4ba6;
+  --seat3: #b6413a;
+  --good: #2f7d4f;
+  --warn: #a8641a;
+  --font-display: "Barlow Semi Condensed", "Arial Narrow", "Microsoft YaHei", sans-serif;
+  --font-body: "Barlow", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11171b; --panel: #172026; --ink: #e2e8eb; --muted: #93a2ab; --line: #2a353d;
+    --floor: #1c252b; --grid: #232e35; --void: #0b0f12; --wall: #c3cfd6;
+    --accent: #6cb0d0; --accent-ink: #0d1418;
+    --seat0: #e3a03f; --seat1: #45b8a8; --seat2: #b583cf; --seat3: #e0706a;
+    --good: #67c18c; --warn: #e0a35a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11171b; --panel: #172026; --ink: #e2e8eb; --muted: #93a2ab; --line: #2a353d;
+  --floor: #1c252b; --grid: #232e35; --void: #0b0f12; --wall: #c3cfd6;
+  --accent: #6cb0d0; --accent-ink: #0d1418;
+  --seat0: #e3a03f; --seat1: #45b8a8; --seat2: #b583cf; --seat3: #e0706a;
+  --good: #67c18c; --warn: #e0a35a;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 14px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 16px; box-sizing: border-box;
+}
+.app { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; height: 100%; min-height: 520px; }
+.field { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.field-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+h1 { font-family: var(--font-display); font-weight: 600; font-size: 22px; letter-spacing: 0.01em; margin: 0; text-wrap: balance; }
+h1 small { font-weight: 500; color: var(--muted); font-size: 15px; margin-left: 8px; }
+.status { font-family: var(--font-data); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.stage { position: relative; flex: 1; min-height: 320px; border-radius: 6px; overflow: hidden; background: var(--void); }
+canvas { display: block; width: 100%; height: 100%; }
+.banner {
+  position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
+  font-family: var(--font-display); font-weight: 600; color: var(--ink);
+}
+.banner span { background: color-mix(in srgb, var(--panel) 86%, transparent); padding: 10px 22px; border-radius: 6px; font-size: 28px; }
+.banner span.count { font-size: 64px; padding: 4px 28px; font-family: var(--font-data); font-weight: 500; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; min-height: 0; }
+.group { display: flex; flex-direction: column; gap: 8px; }
+.label { font-family: var(--font-display); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.row > * { min-width: 0; }
+select, input[type="text"] {
+  font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px;
+}
+input[type="text"] { font-family: var(--font-data); font-size: 13px; flex: 1 1 10em; min-width: 0; box-sizing: border-box; }
+.grow { flex: 1; }
+button {
+  font-family: var(--font-display); font-weight: 600; font-size: 14px; letter-spacing: 0.02em;
+  color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 6px 12px; cursor: pointer;
+}
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+button:hover { border-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.check { display: flex; align-items: center; gap: 6px; }
+.seats { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 8px; align-items: center; }
+.swatch { width: 12px; height: 12px; border-radius: 2px; }
+.score { font-family: var(--font-data); font-variant-numeric: tabular-nums; text-align: right; min-width: 3.5em; }
+.readout { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
+.readout dt { color: var(--muted); }
+.readout dd { margin: 0; font-family: var(--font-data); font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+.pill { display: inline-block; font-family: var(--font-display); font-weight: 600; font-size: 12px; padding: 1px 8px; border-radius: 10px; border: 1px solid currentColor; }
+.pill.play { color: var(--good); }
+.pill.wait { color: var(--warn); }
+.keys { font-size: 13px; line-height: 1.6; color: var(--muted); margin: 0; padding-left: 18px; }
+kbd { font-family: var(--font-data); font-size: 12px; color: var(--ink); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3px; padding: 0 4px; background: var(--bg); }
+.note { font-size: 13px; color: var(--muted); line-height: 1.5; margin: 0; }
+.error { color: var(--seat3); }
+@media (max-width: 900px) {
+  .app { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .stage { min-height: 0; aspect-ratio: 8 / 5; flex: none; max-width: 100%; }
+  .panel { overflow: visible; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="app">
+  <section class="field">
+    <div class="field-head">
+      <h1>RicoArena 试玩台<small>内核 v<span id="kver">–</span></small></h1>
+      <div class="status" id="status">载入中…</div>
+    </div>
+    <div class="stage" id="stage">
+      <canvas id="view" aria-label="对局画面"></canvas>
+      <div class="banner" id="banner" hidden><span id="bannerText"></span></div>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <div class="group">
+      <div class="label">对局</div>
+      <div class="row">
+        <select id="mode" class="grow" aria-label="模式">
+          <option value="duel">1v1</option>
+          <option value="ffa">混战 4 人</option>
+          <option value="teams">团队赛 2v2</option>
+          <option value="dm2">死斗 2 人</option>
+          <option value="dm3">死斗 3 人</option>
+          <option value="dm4">死斗 4 人</option>
+        </select>
+        <label class="check"><input type="checkbox" id="sym"> 对称地图</label>
+      </div>
+      <div class="row">
+        <input type="text" id="seed" aria-label="种子" spellcheck="false">
+        <button id="reroll" title="随机换一个种子">换种子</button>
+      </div>
+      <div class="row">
+        <button id="restart" class="primary grow">新对局</button>
+        <button id="pause" title="P">暂停</button>
+        <button id="stepBtn" title="N" disabled>单步</button>
+      </div>
+      <div class="row">
+        <label for="speed">速度</label>
+        <select id="speed">
+          <option value="1">1×</option>
+          <option value="0.5">½×</option>
+          <option value="0.25">¼×</option>
+          <option value="0.1">⅒×</option>
+        </select>
+        <label class="check"><input type="checkbox" id="grid" checked> 格线</label>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="label">座位与比分（本回合 / 累计）</div>
+      <div class="seats" id="seats"></div>
+    </div>
+
+    <div class="group">
+      <div class="label">状态</div>
+      <dl class="readout">
+        <dt>阶段</dt><dd id="phase">–</dd>
+        <dt>对战时间</dt><dd id="clock">–</dd>
+        <dt>回合</dt><dd id="round">–</dd>
+        <dt>tick</dt><dd id="tick">–</dd>
+        <dt>场上子弹</dt><dd id="bullets">–</dd>
+        <dt>状态哈希</dt><dd id="hash">–</dd>
+        <dt>规则哈希</dt><dd id="rules">–</dd>
+      </dl>
+    </div>
+
+    <div class="group">
+      <div class="label">按键</div>
+      <ul class="keys">
+        <li>玩家 1：<kbd>W</kbd><kbd>S</kbd> 前进后退，<kbd>A</kbd><kbd>D</kbd> 转向，<kbd>Space</kbd> 开火</li>
+        <li>玩家 2：<kbd>↑</kbd><kbd>↓</kbd> 前进后退，<kbd>←</kbd><kbd>→</kbd> 转向，<kbd>Enter</kbd> 开火</li>
+        <li><kbd>P</kbd> 暂停，<kbd>N</kbd> 暂停时单步</li>
+      </ul>
+      <p class="note">画面上的车身、炮管、子弹和墙就是内核用来判定碰撞和命中的形状，没有另一套隐藏边界。电脑对手只会追着最近的敌人开火，不看墙，只用来凑人数。</p>
+    </div>
+  </aside>
+</div>
+
+<!--APP-->

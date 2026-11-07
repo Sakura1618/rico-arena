@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "debug-page",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["scripts/serve-debug.mjs"],
+      "port": 8765
+    }
+  ]
+}

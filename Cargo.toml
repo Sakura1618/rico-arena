@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/arena-core"]
+members = ["crates/arena-core", "crates/arena-check", "crates/arena-wasm"]
 
 [workspace.package]
 version = "0.0.0"
@@ -15,3 +15,16 @@ opt-level = 3
 codegen-units = 1
 lto = "fat"
 panic = "abort"
+
+# Tests run optimized with overflow checks: property tests simulate many rounds.
+[profile.test]
+opt-level = 3
+
+# Invariant fuzzing: release speed, but integer overflow and debug assertions stay on and
+# panics unwind so a failing round is reported instead of aborting the run.
+[profile.fuzz]
+inherits = "release"
+overflow-checks = true
+debug-assertions = true
+panic = "unwind"
+lto = "thin"

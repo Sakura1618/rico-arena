@@ -5,7 +5,8 @@
 //     calibration mean, and kernel integers match the declared value and unit;
 //  3. every base quantity in the calibration data has at least 3 trials within 2% of their mean;
 //  4. rule ids cited in other documents exist;
-//  5. no file outside CLAUDE.md uses the original game's name.
+//  5. no file outside CLAUDE.md uses the original game's name;
+//  6. the kernel's parameter module matches the table, and KERNEL_VERSION matches the rulebook.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -70,6 +71,7 @@ const toKernel = {
   'au/tick': (v) => (v * U.angle_units) / (2 * Math.PI) / U.tick_hz,
   tick: (v) => v * U.tick_hz,
   count: (v) => v,
+  '1/1024': (v) => v * 1024,
 };
 const referenced = new Set([...rules.values()].flatMap((r) => r.params));
 const paramIds = new Set();
@@ -125,11 +127,52 @@ const walk = (dir) => {
 };
 walk(root);
 
+// ---- 6. kernel parameters and version --------------------------------------------------------
+const PARAMS_RS = 'crates/arena-core/src/params.rs';
+const byId = new Map(pdoc.params.map((p) => [p.id, p]));
+const tagged = new Set();
+for (const line of read(PARAMS_RS).split(/\r?\n/)) {
+  const m = line.match(/^pub const (\w+): [^=]+= (.+); \/\/ ([\w.]+)$/);
+  if (!m) continue;
+  const [, name, raw, id] = m;
+  tagged.add(id);
+  const value = JSON.parse(raw.replaceAll('_', ''));
+  let want;
+  if (id.startsWith('units.')) want = U[id.slice(6)];
+  else if (byId.has(id)) { const p = byId.get(id); want = p.kernel ? p.kernel.value : p.value; }
+  else { fail(`${PARAMS_RS}: ${name} is tagged with unknown parameter ${id}`); continue; }
+  if (JSON.stringify(value) !== JSON.stringify(want)) fail(`${PARAMS_RS}: ${name} = ${raw} but ${id} is ${JSON.stringify(want)}`);
+}
+for (const p of pdoc.params) if (!tagged.has(p.id)) fail(`${p.id}: no constant in ${PARAMS_RS} carries this parameter`);
+// R-TICK-004: RULE_PARAMS lists every tagged constant in declaration order (ranges by both
+// ends), then the three derived geometry values.
+{
+  const src = read(PARAMS_RS);
+  const order = [];
+  for (const line of src.split(/\r?\n/)) {
+    const m = line.match(/^pub const (\w+): ([^=]+)= .+; \/\/ [\w.]+$/);
+    if (m) order.push(...(m[2].trim().startsWith('[') ? [`${m[1]}[0]`, `${m[1]}[1]`] : [m[1]]));
+  }
+  order.push('WALL_HALF', 'BARREL_CENTER', 'BARREL_HALF_LENGTH');
+  const body = src.match(/pub const RULE_PARAMS: \[i64; (\d+)\] = \[([\s\S]*?)\];/);
+  if (!body) fail(`${PARAMS_RS}: RULE_PARAMS not found`);
+  else {
+    const listed = [...body[2].matchAll(/^\s*([\w[\]]+) as i64,/gm)].map((m) => m[1]);
+    if (JSON.stringify(listed) !== JSON.stringify(order)) fail(`${PARAMS_RS}: RULE_PARAMS does not list the tagged constants in declaration order plus the derived geometry`);
+    if (Number(body[1]) !== order.length) fail(`${PARAMS_RS}: RULE_PARAMS has length ${body[1]}, expected ${order.length}`);
+  }
+}
+const kv = read('crates/arena-core/src/lib.rs').match(/pub const KERNEL_VERSION: u32 = (\d+);/);
+const rv = ruleText.slice(0, 400).match(/KERNEL_VERSION` (\d+)/);
+if (!kv || !rv) fail('cannot find KERNEL_VERSION in the kernel or in the rulebook header');
+else if (kv[1] !== rv[1]) fail(`KERNEL_VERSION is ${kv[1]} in the kernel but ${rv[1]} in the rulebook header`);
+
 // ---- report -----------------------------------------------------------------------------
 const bySource = {};
 for (const r of rules.values()) bySource[r.primary] = (bySource[r.primary] ?? 0) + 1;
 console.log(`rules: ${rules.size} (${Object.entries(bySource).map(([k, v]) => `${k} ${v}`).join(', ')})`);
-console.log(`parameters: ${pdoc.params.length}, referenced by rules: ${[...paramIds].filter((id) => referenced.has(id)).length}`);
+console.log(`parameters: ${pdoc.params.length}, referenced by rules: ${[...paramIds].filter((id) => referenced.has(id)).length}, kernel constants checked: ${tagged.size}`);
+if (kv) console.log(`kernel version: ${kv[1]}`);
 console.log('base quantities (trials, mean, max deviation from mean):');
 for (const [k, s] of stats) if (s.base) console.log(`  ${k.padEnd(26)} n=${String(s.n).padStart(2)}  mean=${s.mean.toPrecision(6).padEnd(9)} ${s.unit.padEnd(7)} dev=${(s.dev * 100).toFixed(2)}%`);
 console.log('measured parameters (rule value vs measured mean):');

@@ -20,7 +20,7 @@ jobs:
       - name: Install pinned toolchain
         shell: bash
         run: rustup show active-toolchain || rustup toolchain install
-      - name: Compare kernel hashes across native and WASM
+      - name: Compare kernel golden hashes across native and WASM
         shell: bash
         run: bash scripts/check-hashes.sh
 
@@ -31,7 +31,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Check rulebook sources, parameters and calibration data
+      - name: Check rulebook, parameters, calibration data and kernel constants
         run: node scripts/check-rulebook.mjs
 
   workspace:
@@ -43,3 +43,25 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+
+  kernel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Throughput floor (1v1, single thread)
+        run: |
+          cargo build --release -q -p arena-check
+          ./target/release/arena-check bench --ticks 20000000 --min 1000000
+      - name: Invariant fuzz smoke run (overflow checks on)
+        run: |
+          cargo build --profile fuzz -q -p arena-check
+          ./target/fuzz/arena-check fuzz --ticks 50000000 --seed ${{ github.run_number }}
+      - name: Build the debug page
+        run: |
+          node --check web/debug/app.js
+          node scripts/build-debug-page.mjs

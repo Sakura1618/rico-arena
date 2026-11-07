@@ -3,5 +3,19 @@
 version = 4
 
 [[package]]
+name = "arena-check"
+version = "0.0.0"
+dependencies = [
+ "arena-core",
+]
+
+[[package]]
 name = "arena-core"
 version = "0.0.0"
+
+[[package]]
+name = "arena-wasm"
+version = "0.0.0"
+dependencies = [
+ "arena-core",
+]

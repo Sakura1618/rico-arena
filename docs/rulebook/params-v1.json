@@ -11,12 +11,17 @@
     "u/tick": "速度，value 以格/秒计，乘 cell_units 再除以 tick_hz",
     "au/tick": "角速度，value 以弧度/秒计，乘 angle_units/(2π) 再除以 tick_hz",
     "tick": "时长，value 以秒计，乘 tick_hz",
-    "count": "计数，原样"
+    "count": "计数，原样",
+    "1/1024": "概率，value 是 0～1 的比例，乘 1024"
   },
   "params": [
     { "id": "map.wall_thickness", "value": 0.08, "unit": "cell", "source": "实测", "calibration": "geometry.wall_thickness", "kernel": { "value": 83886, "unit": "u" } },
     { "id": "map.cols_duel", "value": [6, 8], "unit": "cell", "source": "推断", "note": "6 个回合样本的列数范围" },
     { "id": "map.rows_duel", "value": [4, 5], "unit": "cell", "source": "推断", "note": "6 个回合样本的行数范围" },
+    { "id": "map.cols_multi", "value": [9, 11], "unit": "cell", "source": "自定", "note": "多人局列数范围，格子数约为双人局的 2 倍" },
+    { "id": "map.rows_multi", "value": [6, 7], "unit": "cell", "source": "自定", "note": "多人局行数范围" },
+    { "id": "map.holes_max", "value": 3, "unit": "count", "source": "自定", "note": "缺格的最多尝试次数", "kernel": { "value": 3, "unit": "count" } },
+    { "id": "map.open_rate", "value": 0.3, "unit": "ratio", "source": "自定", "note": "已连通两侧之间的内墙被拆除的概率", "kernel": { "value": 307, "unit": "1/1024" } },
 
     { "id": "tank.half_length", "value": 0.203, "unit": "cell", "source": "实测", "calibration": "tank.contact_rear", "kernel": { "value": 212861, "unit": "u" } },
     { "id": "tank.half_width", "value": 0.152, "unit": "cell", "source": "推断", "note": "由贴墙转向的推开距离和车身半长推得", "kernel": { "value": 159384, "unit": "u" } },
@@ -25,6 +30,10 @@
     { "id": "tank.forward_speed", "value": 1.6, "unit": "cell/s", "source": "实测", "calibration": "tank.forward_speed", "kernel": { "value": 27962, "unit": "u/tick" } },
     { "id": "tank.reverse_speed", "value": 1.28, "unit": "cell/s", "source": "实测", "calibration": "tank.reverse_speed", "kernel": { "value": 22370, "unit": "u/tick" } },
     { "id": "tank.turn_rate", "value": 5.0, "unit": "rad/s", "source": "实测", "calibration": "tank.turn_rate", "kernel": { "value": 869, "unit": "au/tick" } },
+    { "id": "tank.rot_push_cap", "value": 0.035, "unit": "cell", "source": "自定", "note": "转向推离每个分量的上限，略大于炮管末端一个 tick 转过的弦长乘根号 2", "kernel": { "value": 36700, "unit": "u" } },
+    { "id": "tank.sep_cap", "value": 1.6, "unit": "cell/s", "source": "自定", "note": "每 tick 分离修正的累计上限，等于前进速度", "kernel": { "value": 27962, "unit": "u/tick" } },
+    { "id": "tank.sep_passes", "value": 3, "unit": "count", "source": "自定", "note": "每 tick 坦克分离的最多轮数", "kernel": { "value": 3, "unit": "count" } },
+    { "id": "input.levels", "value": 1024, "unit": "count", "source": "自定", "note": "move、turn 量化后的满量程", "kernel": { "value": 1024, "unit": "count" } },
 
     { "id": "bullet.speed", "value": 1.8, "unit": "cell/s", "source": "实测", "calibration": "bullet.speed", "kernel": { "value": 31457, "unit": "u/tick" } },
     { "id": "bullet.radius", "value": 0.04, "unit": "cell", "source": "实测", "calibration": "bullet.radius", "kernel": { "value": 41943, "unit": "u" } },
@@ -41,6 +50,7 @@
     { "id": "deathmatch.respawn_delay", "value": 2.6, "unit": "s", "source": "自定", "note": "沿用回合倒计时长度", "kernel": { "value": 156, "unit": "tick" } },
     { "id": "deathmatch.kill_points", "value": 1, "unit": "count", "source": "推断", "kernel": { "value": 1, "unit": "count" } },
     { "id": "deathmatch.suicide_points", "value": -1, "unit": "count", "source": "推断", "kernel": { "value": -1, "unit": "count" } },
+    { "id": "deathmatch.overtime", "value": 60.0, "unit": "s", "source": "自定", "note": "加时上限，满时仍并列判平局", "kernel": { "value": 3600, "unit": "tick" } },
 
     { "id": "team.size", "value": 2, "unit": "count", "source": "自定", "kernel": { "value": 2, "unit": "count" } },
     { "id": "ffa.players", "value": 4, "unit": "count", "source": "自定", "kernel": { "value": 4, "unit": "count" } }
