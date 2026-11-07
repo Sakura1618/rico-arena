@@ -1,0 +1,13 @@
+target/
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+*.exe
+*.pdb
+*.wasm
+*.so
+*.pyd
+*.log
+dist/
+.DS_Store

@@ -1,0 +1,9 @@
+[package]
+name = "arena-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Deterministic integer game kernel."
+
+[lints]
+workspace = true

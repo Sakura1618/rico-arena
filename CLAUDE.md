@@ -1,0 +1,20 @@
+# RicoArena 项目约定
+
+计划书是最高依据：https://claude.ai/artifact/Sh8PLHohq2xdQ9ZBCxyPmN （用 Claude Docs 连接器读取，不要网页抓取）。
+
+## 协作
+
+- 全部由 Claude Code 实施，用户只在闸门 G0～G5 决策。技术选型自行决定，写明理由，记入 `docs/decisions/`。
+- 必须问用户的事：G2 之后改变玩法的规则变动、验收线降级、费用或账号或第三方服务、对外发布、开源、改许可证。
+- 里程碑结束写一页闸门报告到 `docs/reports/`，然后停下等决策，不跨闸门开工。
+- 与用户沟通用中文。
+
+## 硬性约束
+
+- 只对标 tanktrouble.com 的玩法机制。名称、美术、音效、地图全部原创，代码和文档对外不用原版名称。
+- 不接触含原版内容的仓库的代码：`L-Shy-P/TankTrouble-Local`、`ghost-origin/TankTroubleAI`。无许可证的项目只读，GPL 项目不引入。
+- 黑盒校准只保留测得的数值，不保存原版代码和资源。
+- `arena-core` 只用整数运算：不用浮点，不用 `usize` 参与规则计算，不读时钟，不用平台相关随机数。所有计时是整数 tick。
+- 规则变更先改 `docs/rulebook/`，再改实现，并升级 `KERNEL_VERSION`。
+- 主分支只进 CI 全绿的提交。性能和确定性回归都算失败。
+- `spikes/` 是一次性代码，只用来验证和对比，不在其上开发。

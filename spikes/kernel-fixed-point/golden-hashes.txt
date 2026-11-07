@@ -1,0 +1,4 @@
+hash seed=42 players=2 ticks=5000000 -> f5eb3518c089f10d
+hash seed=42 players=4 ticks=5000000 -> e57add90b570f5aa
+hash seed=7 players=2 ticks=5000000 -> 5031b8e9e820f01b
+hash seed=7 players=4 ticks=5000000 -> 45fe472a1282d16c
