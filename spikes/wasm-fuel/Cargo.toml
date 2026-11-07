@@ -1,0 +1,13 @@
+[package]
+name = "wasm-fuel"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+wasmtime = "*"
+
+[profile.release]
+opt-level = 3
+
+[workspace]

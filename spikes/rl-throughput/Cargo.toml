@@ -1,0 +1,22 @@
+[package]
+name = "rl_spike"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "rl_spike"
+crate-type = ["cdylib"]
+
+[dependencies]
+numpy = "*"
+pyo3 = { version = "*", features = ["extension-module", "abi3-py310"] }
+rayon = "1"
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = "fat"
+panic = "abort"
+
+[workspace]

@@ -1,0 +1,16 @@
+[package]
+name = "engine-compare"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+rapier2d = { version = "*", features = ["enhanced-determinism"] }
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = "fat"
+panic = "abort"
+
+[workspace]
