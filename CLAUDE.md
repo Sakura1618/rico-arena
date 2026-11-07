@@ -16,6 +16,7 @@
 - 不接触含原版内容的仓库的代码：`L-Shy-P/TankTrouble-Local`、`ghost-origin/TankTroubleAI`。无许可证的项目只读，GPL 项目不引入。
 - 黑盒校准只保留测得的数值，不保存原版代码和资源。
 - `arena-core` 只用整数运算：不用浮点，不用 `usize` 参与规则计算，不读时钟，不用平台相关随机数。所有计时是整数 tick。
-- 规则变更先改 `docs/rulebook/`，再改实现，并升级 `KERNEL_VERSION`。
+- 规则变更先改 `docs/rulebook/`，再改实现，并升级 `KERNEL_VERSION`。内核数值只取 `docs/rulebook/params-v1.json` 的 kernel 整数，改完跑 `node scripts/check-rulebook.mjs`。
+- 黑盒校准用内置浏览器时，浏览器面板必须保持显示，否则页面动画帧停止、测不到数据；测量方法和脚本见 `calibration/README.md`。
 - 主分支只进 CI 全绿的提交。性能和确定性回归都算失败。
 - `spikes/` 是一次性代码，只用来验证和对比，不在其上开发。

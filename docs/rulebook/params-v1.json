@@ -1,0 +1,48 @@
+{
+  "rulebook": 1,
+  "units": {
+    "cell_units": 1048576,
+    "tick_hz": 60,
+    "angle_units": 65536,
+    "ai_decision_ticks": 2
+  },
+  "kernel_unit_kinds": {
+    "u": "长度，value 以格计，乘 cell_units",
+    "u/tick": "速度，value 以格/秒计，乘 cell_units 再除以 tick_hz",
+    "au/tick": "角速度，value 以弧度/秒计，乘 angle_units/(2π) 再除以 tick_hz",
+    "tick": "时长，value 以秒计，乘 tick_hz",
+    "count": "计数，原样"
+  },
+  "params": [
+    { "id": "map.wall_thickness", "value": 0.08, "unit": "cell", "source": "实测", "calibration": "geometry.wall_thickness", "kernel": { "value": 83886, "unit": "u" } },
+    { "id": "map.cols_duel", "value": [6, 8], "unit": "cell", "source": "推断", "note": "6 个回合样本的列数范围" },
+    { "id": "map.rows_duel", "value": [4, 5], "unit": "cell", "source": "推断", "note": "6 个回合样本的行数范围" },
+
+    { "id": "tank.half_length", "value": 0.203, "unit": "cell", "source": "实测", "calibration": "tank.contact_rear", "kernel": { "value": 212861, "unit": "u" } },
+    { "id": "tank.half_width", "value": 0.152, "unit": "cell", "source": "推断", "note": "由贴墙转向的推开距离和车身半长推得", "kernel": { "value": 159384, "unit": "u" } },
+    { "id": "tank.barrel_reach", "value": 0.272, "unit": "cell", "source": "实测", "calibration": "tank.contact_front", "kernel": { "value": 285213, "unit": "u" } },
+    { "id": "tank.barrel_half_width", "value": 0.04, "unit": "cell", "source": "推断", "note": "按画面上炮管宽度约 0.08 格估计", "kernel": { "value": 41943, "unit": "u" } },
+    { "id": "tank.forward_speed", "value": 1.6, "unit": "cell/s", "source": "实测", "calibration": "tank.forward_speed", "kernel": { "value": 27962, "unit": "u/tick" } },
+    { "id": "tank.reverse_speed", "value": 1.28, "unit": "cell/s", "source": "实测", "calibration": "tank.reverse_speed", "kernel": { "value": 22370, "unit": "u/tick" } },
+    { "id": "tank.turn_rate", "value": 5.0, "unit": "rad/s", "source": "实测", "calibration": "tank.turn_rate", "kernel": { "value": 869, "unit": "au/tick" } },
+
+    { "id": "bullet.speed", "value": 1.8, "unit": "cell/s", "source": "实测", "calibration": "bullet.speed", "kernel": { "value": 31457, "unit": "u/tick" } },
+    { "id": "bullet.radius", "value": 0.04, "unit": "cell", "source": "实测", "calibration": "bullet.radius", "kernel": { "value": 41943, "unit": "u" } },
+    { "id": "bullet.lifetime", "value": 10.0, "unit": "s", "source": "实测", "calibration": "bullet.lifetime", "kernel": { "value": 600, "unit": "tick" } },
+    { "id": "bullet.max_alive", "value": 5, "unit": "count", "source": "实测", "calibration": "bullet.max_alive", "kernel": { "value": 5, "unit": "count" } },
+    { "id": "bullet.muzzle_distance", "value": 0.262, "unit": "cell", "source": "实测", "calibration": "bullet.muzzle_distance", "kernel": { "value": 274727, "unit": "u" } },
+
+    { "id": "round.countdown", "value": 2.6, "unit": "s", "source": "实测", "calibration": "round.countdown", "kernel": { "value": 156, "unit": "tick" } },
+    { "id": "round.end_delay", "value": 4.0, "unit": "s", "source": "实测", "calibration": "round.end_delay", "kernel": { "value": 240, "unit": "tick" } },
+    { "id": "round.timeout", "value": 60.0, "unit": "s", "source": "自定", "note": "AI 对局防僵持；对标游戏的本地模式没有观测到时限", "kernel": { "value": 3600, "unit": "tick" } },
+    { "id": "round.survivor_points", "value": 1, "unit": "count", "source": "实测", "calibration": "round.scoring", "kernel": { "value": 1, "unit": "count" } },
+
+    { "id": "deathmatch.duration", "value": 60.0, "unit": "s", "source": "推断", "note": "公开玩家指南的说法，未实测", "kernel": { "value": 3600, "unit": "tick" } },
+    { "id": "deathmatch.respawn_delay", "value": 2.6, "unit": "s", "source": "自定", "note": "沿用回合倒计时长度", "kernel": { "value": 156, "unit": "tick" } },
+    { "id": "deathmatch.kill_points", "value": 1, "unit": "count", "source": "推断", "kernel": { "value": 1, "unit": "count" } },
+    { "id": "deathmatch.suicide_points", "value": -1, "unit": "count", "source": "推断", "kernel": { "value": -1, "unit": "count" } },
+
+    { "id": "team.size", "value": 2, "unit": "count", "source": "自定", "kernel": { "value": 2, "unit": "count" } },
+    { "id": "ffa.players", "value": 4, "unit": "count", "source": "自定", "kernel": { "value": 4, "unit": "count" } }
+  ]
+}

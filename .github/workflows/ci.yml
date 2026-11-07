@@ -24,6 +24,16 @@ jobs:
         shell: bash
         run: bash scripts/check-hashes.sh
 
+  rulebook:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check rulebook sources, parameters and calibration data
+        run: node scripts/check-rulebook.mjs
+
   workspace:
     runs-on: ubuntu-latest
     steps:
