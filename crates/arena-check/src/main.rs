@@ -9,10 +9,12 @@
 //! arena-check fuzz  [--ticks N] [--threads T] [--seed S]
 //!                                          invariant fuzzing; any violation fails
 //! arena-check batch [--mode M] [--envs E] [--threads T] [--steps S] [--bots] [--min R]
+//!                   [--min-per-thread P]
 //!                                          batched throughput: E worlds on T threads, one
 //!                                          decision per step, observations for every seat;
 //!                                          random external actions, or built-in bots with
-//!                                          --bots; fails below R play tick/s
+//!                                          --bots; fails below R play tick/s, or below P
+//!                                          per thread in use
 //! ```
 //! Build the fuzzer with `--profile fuzz` so integer overflow is caught as a failure.
 
@@ -57,6 +59,7 @@ fn main() -> ExitCode {
             arg(&args, "--steps").unwrap_or(2000),
             args.iter().any(|a| a == "--bots"),
             arg(&args, "--min"),
+            arg(&args, "--min-per-thread"),
         ),
         Some("fuzz") => fuzz(
             arg(&args, "--ticks").unwrap_or(100_000_000),
@@ -64,7 +67,7 @@ fn main() -> ExitCode {
             arg(&args, "--seed").unwrap_or(1),
         ),
         _ => {
-            eprintln!("usage: arena-check hashes | bench [--ticks N] [--min R] [--odds K] | fuzz [--ticks N] [--threads T] [--seed S] | batch [--mode duel|ffa|teams|dm] [--envs E] [--threads T] [--steps S] [--bots] [--min R]");
+            eprintln!("usage: arena-check hashes | bench [--ticks N] [--min R] [--odds K] | fuzz [--ticks N] [--threads T] [--seed S] | batch [--mode duel|ffa|teams|dm] [--envs E] [--threads T] [--steps S] [--bots] [--min R] [--min-per-thread R]");
             ExitCode::from(2)
         }
     }
@@ -122,6 +125,7 @@ fn batch(
     steps: u64,
     bots: bool,
     min: Option<u64>,
+    min_per_thread: Option<u64>,
 ) -> ExitCode {
     use arena_batch::{BatchEnv, ACTION_DIM, CONTROL_BOT, CONTROL_EXTERNAL, INFO_DIM};
     let config = match mode {
@@ -176,9 +180,17 @@ fn batch(
         after.rounds - before.rounds,
         after.countdown_ticks - before.countdown_ticks,
     );
-    match min {
+    // A per-thread floor follows the machine: CI runners have as few as 2 cores.
+    let floor = [min, min_per_thread.map(|m| m * env.threads() as u64)]
+        .into_iter()
+        .flatten()
+        .max();
+    match floor {
         Some(m) if rate < m as f64 => {
-            eprintln!("batch: below the {m} tick/s floor");
+            eprintln!(
+                "batch: below the {m} tick/s floor ({} threads)",
+                env.threads()
+            );
             ExitCode::FAILURE
         }
         _ => ExitCode::SUCCESS,

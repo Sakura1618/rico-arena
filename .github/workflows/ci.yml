@@ -61,8 +61,8 @@ jobs:
         run: |
           cargo build --profile fuzz -q -p arena-check
           ./target/fuzz/arena-check fuzz --ticks 50000000 --seed ${{ github.run_number }}
-      - name: Batched throughput floor (all runner cores, observations for every seat)
-        run: ./target/release/arena-check batch --envs 1024 --steps 1000 --min 2000000
+      - name: Batched throughput floor per runner core (observations for every seat)
+        run: ./target/release/arena-check batch --envs 1024 --steps 1000 --min-per-thread 400000
       - name: Build the debug page
         run: |
           node --check web/debug/app.js
