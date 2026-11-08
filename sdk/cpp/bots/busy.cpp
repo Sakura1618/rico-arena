@@ -1,6 +1,7 @@
 // Stress bot for season timing: drives toward the nearest enemy, fires on a timer, and
 // spends about 90% of the announced decision budget, in real time on the reference machine,
-// every decision (a dependent multiply chain measured at ROUNDS_PER_US).
+// every decision (a dependent multiply-add chain measured at ROUNDS_PER_US). The multiplier
+// is read through a volatile, so clang cannot fold steps of the chain together.
 #include "rico_bot.h"
 
 using namespace rico;
@@ -8,12 +9,13 @@ using namespace rico;
 namespace {
 constexpr uint64_t ROUNDS_PER_US = 1250;  // reference machine, see docs/reports/m4.md
 constexpr uint64_t SHARE_PERCENT = 90;
+volatile uint32_t kMultiplier = 1664525u;
 }  // namespace
 
 class Busy {
   int seat = 0, side = 0;
   uint64_t rounds = 0;
-  uint32_t x = 1;
+  uint32_t x = 1, mul = 0;
 
  public:
   void start(const Start& game) {
@@ -21,11 +23,12 @@ class Busy {
     side = game.side;
     rounds = (uint64_t)game.decide_budget_us * ROUNDS_PER_US * SHARE_PERCENT / 100;
     x = (uint32_t)game.seed | 1;
+    mul = kMultiplier;
   }
 
   Action decide(const State& s) {
     volatile uint32_t sink = 0;
-    for (uint64_t i = 0; i < rounds; i++) x = x * 1664525u + 1013904223u;
+    for (uint64_t i = 0; i < rounds; i++) x = x * mul + 1013904223u;
     sink = x;
     (void)sink;
     const Tank& me = s.tanks[seat];

@@ -65,6 +65,9 @@ export function instrument(source) {
     if (node.type === 'AwaitExpression' || (FUNCTIONS.has(node.type) && node.async)) {
       throw new InstrumentError('async functions are not supported: a decision is one synchronous call');
     }
+    if (node.type === 'ImportExpression') {
+      throw new InstrumentError('import() is not supported: a bot is one script with no modules');
+    }
     if (LOOPS.has(node.type)) {
       const fn = owner(ancestors);
       if (fn) hasLoop.add(fn);

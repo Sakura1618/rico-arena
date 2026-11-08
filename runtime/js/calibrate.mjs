@@ -3,6 +3,10 @@
 // do: grid searches, array work, arithmetic and many small function calls.
 //
 //   node runtime/js/calibrate.mjs
+//
+// A synthetic workload: M4 measured real bots well below it (runtime/js/bench.mjs replays
+// recorded games through a bot and is the better guide; see docs/reports/m4.md). M0's
+// 1500 gas per microsecond came from this script under an older, slower context kind.
 import vm from 'node:vm';
 import { instrument } from './instrument.mjs';
 
@@ -44,7 +48,8 @@ function work(n) {
 `;
 
 const source = `let __gas = 1e18; const __out = () => { throw new Error('out of gas'); };\n${instrument(WORKLOAD)}\nglobalThis.run = (n) => { const before = __gas; const v = work(n); return [before - __gas, v]; };`;
-const ctx = vm.createContext({});
+// The same kind of context the league uses (sandbox.mjs): an ordinary global.
+const ctx = vm.createContext(vm.constants.DONT_CONTEXTIFY);
 new vm.Script(source).runInContext(ctx);
 ctx.run(200); // warm up the JIT
 const rates = [];

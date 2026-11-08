@@ -98,6 +98,24 @@ cargo run --release -p arena-league -- run seasons/smoke.json --out runs/smoke
 cargo run --release -p arena-league -- verify runs/smoke
 ```
 
+M4 的验收赛季：`seasons/m4.json`（五个基线 bot）和 `seasons/m4-stress.json`（四个每次决策花掉约 0.9 ms 的压力 bot，先用 `sh sdk/cpp/build.sh sdk/cpp/bots/busy.cpp sdk/cpp/build/busy.wasm` 构建 C++ 那个）。
+
+算力计量的换算系数用真实对局测。先录一个赛季里 JavaScript bot 收到的全部消息（`RICO_RECORD` 指向一个空目录；赛季里只放一个 JavaScript bot），再把录下的局重放给 bot：
+
+```bash
+RICO_RECORD=runs/js-record cargo run --release -p arena-league -- run seasons/smoke.json --out runs/rec
+```
+
+```bash
+node runtime/js/bench.mjs runs/js-record sdk/ts/bots/basic.ts
+```
+
+```bash
+cargo run --release -p arena-botrt --example wasm_rate -- runs/js-record sdk/rust/target/wasm32-unknown-unknown/release/basic_bot.wasm
+```
+
+`bench.mjs` 给出插桩前后每次决策的耗时、插桩开销和每微秒 gas，`wasm_rate` 给出每微秒 fuel。`node runtime/js/calibrate.mjs` 是合成负载，比真实 bot 高好几倍，只作参考。
+
 ## Python 与训练
 
 训练环境在 WSL2（Ubuntu 24.04，`~/rico-venv`，PyTorch + CUDA）。Python 包是一个独立的 Cargo 工作区，用 maturin 构建；把目标目录放在 Linux 文件系统里会快很多：

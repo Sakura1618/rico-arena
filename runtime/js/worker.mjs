@@ -12,8 +12,9 @@
 //
 // A bot is a script (TypeScript types allowed) defining `decide(state)` and optionally
 // `start(game)`; `log(text)` leaves diagnostic text. Inside the context: no require, no
-// process, no eval or new Function, `Date.now()` and `performance.now()` advance with the
-// gas spent, and `Math.random()` is seeded from the game.
+// process, no eval or new Function, no import(), `Date` and `performance.now()` advance with
+// the gas spent, `Math.random()` is seeded from the game, time is UTC and the locale en-US
+// (see sandbox.mjs for the full list).
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compile, InstrumentError, load, plain } from './sandbox.mjs';
@@ -115,3 +116,6 @@ process.stdin.on('data', (chunk) => {
   if (out.length) process.stdout.write(Buffer.concat(out));
 });
 process.stdin.on('end', () => process.exit(0));
+// A promise a bot rejected and never handled (its callbacks never run: microtasks only
+// drain after a script, and a bot is called, not evaluated) must not take the worker down.
+process.on('unhandledRejection', () => {});

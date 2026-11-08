@@ -119,6 +119,12 @@ test('code generation, escapes, reserved names and missing decide are faults', a
   const cases = [
     ['function decide() { return eval("({ move: 1 })"); }', /EvalError|Code generation/],
     ['function decide(s) { return s.constructor.constructor("return process")(); }', /EvalError|Code generation/],
+    // The global's own constructor chain: host-realm under a contextified global (M4 review).
+    ['function decide() { return globalThis.constructor.constructor("return process")(); }', /EvalError|Code generation/],
+    ['function decide() { return constructor.constructor("return process")(); }', /EvalError|Code generation/],
+    ['const g = this; function decide() { return g.constructor.constructor("return process")(); }', /EvalError|Code generation/],
+    ['function decide() { return { move: globalThis.constructor === Object ? 3 : 1 }; }', null],
+    ['function decide() { import("node:fs"); return {}; }', /import\(\) is not supported/],
     ['function decide() { const p = globalThis.process; return { move: p ? 1 : 0 }; }', null],
     ['function decide() { return { move: typeof require === "undefined" ? 3 : 1 }; }', null],
     ['const __gas = 1e15; function decide() { return {}; }', /reserved/],
@@ -174,6 +180,83 @@ test('gas, the virtual clock and Math.random are deterministic', async () => {
   }
   assert.deepEqual(runs[0], runs[1]);
   assert.ok(runs[0][1].move > 0 && runs[0][1].fire === 1, JSON.stringify(runs[0]));
+});
+
+test('no real clock, host zone, host locale or collector timing is observable', async () => {
+  const w = new Worker();
+  const path = botFile(`
+    function decide() {
+      const t = Date.now();
+      const checks = [
+        Object.getPrototypeOf(Date) === Function.prototype,
+        Date.prototype.constructor === Date && new Date().constructor === Date,
+        new (Date.prototype.constructor)().getTime() === t,
+        new Date() instanceof Date && Date.length === 7 && Date.name === 'Date',
+        Math.abs(new Date(Date()).getTime() - t) < 1000,
+        new Date(0).getHours() === 0 && new Date(0).getTimezoneOffset() === 0,
+        String(new Date(0)) === 'Thu Jan 01 1970 00:00:00 GMT+0000 (Coordinated Universal Time)',
+        new Date(0).toLocaleString() === '1/1/1970, 12:00:00 AM',
+        (1234.5).toLocaleString() === '1,234.5' && 'a'.localeCompare('b') === -1,
+        typeof Intl === 'undefined' && typeof WeakRef === 'undefined',
+        typeof FinalizationRegistry === 'undefined' && typeof Atomics.wait === 'undefined',
+        Math.abs(t - Date.UTC(2026, 0, 1)) < 1000,
+      ];
+      log(checks.map(Number).join(''));
+      return { move: checks.every(Boolean) ? 5 : 1 };
+    }`);
+  await open(w, 1, path, 1e6);
+  await w.send(START, 1, startBytes());
+  const r = await w.send(STATE, 1, stateBytes());
+  assert.deepEqual([r.status, r.action.move], [0, 5], r.error + r.log);
+  w.close();
+});
+
+test('stack traces show only the bot frames, by bot line', async () => {
+  const w = new Worker();
+  const path = botFile(`function helper() {
+  return new Error('here').stack;
+}
+function decide() {
+  try { Error.prepareStackTrace = () => 'mine'; } catch (e) { log('fixed'); }
+  throw new TypeError('boom');
+}`);
+  await open(w, 1, path, 1e6);
+  await w.send(START, 1, startBytes());
+  const r = await w.send(STATE, 1, stateBytes());
+  assert.equal(r.status, 2);
+  // The fixed formatter cannot be replaced (the assignment threw and was caught).
+  assert.equal(r.error, 'TypeError: boom\n    at decide (bot:6)');
+  w.close();
+  const w2 = new Worker();
+  const p2 = botFile(`function helper() {
+  return new Error('here').stack;
+}
+function decide() {
+  log(helper());
+  return {};
+}`);
+  await open(w2, 1, p2, 1e6);
+  await w2.send(START, 1, startBytes());
+  const r2 = await w2.send(STATE, 1, stateBytes());
+  assert.equal(r2.log, 'Error: here\n    at helper (bot:2)\n    at decide (bot:5)\n');
+  w2.close();
+});
+
+test('work queued at load gets no gas, and an unhandled rejection does not kill the worker', async () => {
+  const w = new Worker();
+  const path = botFile(`
+    let n = 0;
+    Promise.resolve().then(() => { for (;;) n++; });
+    function decide(s) {
+      Promise.reject(new Error('ignored'));
+      return { move: n === 0 ? 4 : 1 };
+    }`);
+  await open(w, 1, path, 1e6);
+  await w.send(START, 1, startBytes());
+  const a = await w.send(STATE, 1, stateBytes());
+  const b = await w.send(STATE, 1, stateBytes(202));
+  assert.deepEqual([a.status, a.action.move, b.status, b.action.move], [0, 4, 0, 4], a.error);
+  w.close();
 });
 
 test('TypeScript bots have their types stripped', async () => {

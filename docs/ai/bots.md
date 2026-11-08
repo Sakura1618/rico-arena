@@ -18,8 +18,8 @@
 
 - **预算**：每次决策有算力预算，开局另有一份。决策用完就跳拍：本次决策作废，沿用上一个动作的移动和转向，不开火；下一条 `State` 的 `skipped` 为 1。开局用完预算，bot 本局不再被调用：坦克原地不动，每次决策都记为跳拍，但不判负。只有崩溃、协议错误和非法动作（`move`、`turn` 超出 ±1024）判负。
 - **计量**：WebAssembly 用 Wasmtime 的 fuel，JavaScript 用插桩 gas，都是确定计量，同样的输入用量相同；Python 是本地信任代码，用 bot 进程内测得的墙钟时间（`perf_counter`）对照同一份预算，超出就跳拍。另有兜底：Python 决策 50 毫秒没有回音就跳拍，5 秒没有任何回音判负；JavaScript 一次调用 5 秒没有回音（计量看不到的内置函数里卡住）判负。赛季配置里的 `fuel_per_us`、`gas_per_us` 把预算换算成各运行时的单位。
-- **复现**：WebAssembly 和 JavaScript 是严格复现（JavaScript 要同一 Node/V8 版本，记入赛季清单）；Python 限同机同版本。所有对局都可以按回放逐位重算。
-- **隔离**：WebAssembly 没有 WASI、没有时钟，只有一个限长日志导入；JavaScript 每局一个新的 V8 上下文，没有 `require`、`process`、`eval`、`new Function`，全局对象上没有运行时自己的名字，`Date` 和 `performance` 随 gas 走，`Math.random` 按种子；每个座位用自己的 Node 工作进程，一个 bot 卡死被杀不会连累同局的另一个；Python 每局一个子进程。
+- **复现**：WebAssembly 和 JavaScript 是严格复现（JavaScript 要同一 Node/V8 版本和同一份运行时，两者都记入赛季清单）；Python 限同机同版本。JavaScript 的例外：计量看不到内置函数内部的工作，深递归在多深处栈溢出取决于 JIT，依赖这两点的代码不保证复现。所有对局都可以按回放逐位重算。
+- **隔离**：WebAssembly 没有 WASI、没有时钟，只有一个限长日志导入。JavaScript 每局一个新的 V8 上下文，全局对象是上下文自己的普通对象：没有 `require`、`process`、`import()`、`eval`、`new Function`，全局对象上没有运行时自己的名字；`Date` 和 `performance` 随 gas 走，拿不到真实时钟，`Math.random` 按种子；时区固定 UTC，`toLocaleString` 等默认 en-US；没有 `Intl`、`WeakRef`、`FinalizationRegistry`、`Atomics.wait`；异常栈只列 bot 自己的帧（`at 函数名 (bot:行号)`）。bot 代码是严格模式，给未声明的名字赋值会报错。每个座位用自己的 Node 工作进程，一个 bot 卡死被杀不会连累同局的另一个。Python 每局一个子进程。
 
 ## 各语言
 
@@ -93,4 +93,4 @@ cargo build --release -p arena-league
 
 JavaScript 运行时第一次使用前要装依赖：`npm ci --prefix runtime/js`。
 
-输出目录里有 `manifest.json`（内核、规则哈希、协议、Wasmtime、Node/V8、Python 版本和每个 bot 文件的 SHA-256）、`games.jsonl`（每局一行：结果、名次、判负原因、每个座位的统计）、`replays.bin`（全部回放）、`ratings.json` 和 `report.md`（1v1 用 Bradley–Terry 最大似然的 Elo 和 95% 区间、对阵矩阵，混战用 Weng–Lin 评分，两种模式的胜平负分开统计，以及存活时长、命中率、反弹击杀占比、自杀率、算力用量）。胜是独得第一，和对手并列第一算平；双方都判负的 1v1 记为各负一局，评分里按平局计。`verify` 重算每个回放的哈希，并核对 `games.jsonl` 里每局的种子、结束 tick、结果和判负座位与回放一致。
+输出目录里有 `manifest.json`（内核、规则哈希、协议、Wasmtime、Node/V8、JavaScript 运行时源码（`js_runtime`）、Python 版本和每个 bot 文件的 SHA-256）、`games.jsonl`（每局一行：结果、名次、判负原因、每个座位的统计）、`replays.bin`（全部回放）、`ratings.json` 和 `report.md`（1v1 用 Bradley–Terry 最大似然的 Elo 和 95% 区间、对阵矩阵，混战用 Weng–Lin 评分，两种模式的胜平负分开统计，以及存活时长、命中率、反弹击杀占比、自杀率、算力用量）。胜是独得第一，和对手并列第一算平；双方都判负的 1v1 记为各负一局，评分里按平局计。`verify` 重算每个回放的哈希，并核对 `games.jsonl` 里每局的种子、结束 tick、结果和判负座位与回放一致。

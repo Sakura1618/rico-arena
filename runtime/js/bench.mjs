@@ -6,6 +6,8 @@
 //    Every worker appends the START and STATE frames it receives to <dir>/<pid>.bin.
 // 2. Replay them through the bot, metered and unmetered, in alternating trials:
 //      node runtime/js/bench.mjs runs/js-record sdk/ts/bots/basic.ts
+//    Each game runs in a fresh context, so every trial includes JIT warm-up and varies by
+//    several percent; the default 11 trials give a stable median.
 //
 // Only decisions are timed (start messages are not), each game in a fresh context, as in
 // the league. Every recorded slot is replayed through the given bot, so record a season
@@ -20,7 +22,7 @@ if (!dir || !bot) {
   console.error('usage: node runtime/js/bench.mjs <record dir> <bot file> [trials]');
   process.exit(2);
 }
-const TRIALS = Number(trialsArg || 5);
+const TRIALS = Number(trialsArg || 11);
 const START = 1, STATE = 2;
 
 // games: [{ start, states: [] }] from every file and slot.

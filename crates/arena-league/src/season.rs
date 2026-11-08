@@ -261,10 +261,31 @@ struct Loaded {
 }
 
 fn sha256(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    hex(&Sha256::digest(bytes))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// SHA-256 of the JavaScript runtime: the worker and the two modules beside it that define
+/// the sandbox and the gas meter, with carriage returns dropped so Windows and Unix checkouts
+/// agree. A JavaScript bot's gas and behaviour can change with the runtime, so seasons with
+/// different values are not comparable.
+fn js_runtime_sha256(worker: &Path) -> Option<String> {
+    let dir = worker.parent()?;
+    let mut h = Sha256::new();
+    for name in ["worker.mjs", "sandbox.mjs", "instrument.mjs"] {
+        let text: Vec<u8> = std::fs::read(dir.join(name))
+            .ok()?
+            .into_iter()
+            .filter(|&b| b != 13 /* CR */)
+            .collect();
+        h.update(name.as_bytes());
+        h.update((text.len() as u64).to_le_bytes());
+        h.update(&text);
+    }
+    Some(hex(&h.finalize()))
 }
 
 fn load_bots(cfg: &SeasonConfig, base: &Path) -> Result<Vec<Loaded>, String> {
@@ -373,6 +394,8 @@ struct Manifest<'a> {
     gas_per_us: u64,
     /// Node and V8 versions, when JavaScript bots play (strict reruns need the same V8).
     node: Option<String>,
+    /// The JavaScript runtime's sources, when JavaScript bots play (`js_runtime_sha256`).
+    js_runtime: Option<String>,
     python: Option<String>,
     bots: Vec<ManifestBot<'a>>,
 }
@@ -410,6 +433,11 @@ pub fn run(cfg: &SeasonConfig, base: &Path, out: &Path, quiet: bool) -> Result<O
             .iter()
             .any(|b| matches!(b.factory, Factory::Js(_)))
             .then(|| node_version(&cfg.node))
+            .flatten(),
+        js_runtime: bots
+            .iter()
+            .any(|b| matches!(b.factory, Factory::Js(_)))
+            .then(|| js_runtime_sha256(Path::new(&cfg.js_worker)))
             .flatten(),
         python: python_version(&bots),
         bots: bots

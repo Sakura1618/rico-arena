@@ -1,16 +1,20 @@
 // Stress bot for season timing: drives toward the nearest enemy, fires on a timer, and
 // spends about 90% of the announced decision budget, in real time on the reference machine,
-// every decision (a dependent multiply chain measured at ROUNDS_PER_US).
+// every decision. A round fills a 4 KB typed array (native code, which the gas meter prices
+// as one call) and takes one step of a multiply chain: about 40 ns and 24 gas, so 0.9 ms
+// uses about 36% of the season's gas budget. A pure arithmetic loop would run out of gas
+// first (about 3,700 gas per microsecond against the season's 1,500).
 
 interface Tank { x: number; y: number; angle: number; alive: number; side: number }
 interface View { tick: number; phase: number; tanks: Tank[] }
 
-const ROUNDS_PER_US = 120; // reference machine, see docs/reports/m4.md
+const ROUNDS_PER_US = 25; // reference machine, measured in M4 (runtime/js/bench.mjs)
 const SHARE_PERCENT = 90;
 let seat = 0;
 let side = 0;
 let rounds = 0;
 let x = 1;
+const buf = new Int32Array(1024);
 
 function start(game: { seat: number; side: number; decideBudgetUs: number }): void {
   seat = game.seat;
@@ -19,7 +23,10 @@ function start(game: { seat: number; side: number; decideBudgetUs: number }): vo
 }
 
 function decide(s: View) {
-  for (let i = 0; i < rounds; i++) x = (Math.imul(x, 1664525) + 1013904223) | 0;
+  for (let i = 0; i < rounds; i++) {
+    buf.fill(x);
+    x = (Math.imul(buf[i & 1023], 1664525) + 1013904223) | 0;
+  }
   const me = s.tanks[seat];
   if (!me.alive || s.phase === rico.Phase.COUNTDOWN) return { move: 0, turn: 0 };
   let target: Tank | null = null;
