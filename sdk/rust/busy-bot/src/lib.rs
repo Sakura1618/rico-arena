@@ -57,7 +57,7 @@ impl Bot for Busy {
         let want = angle::atan2((t.y - me.y) as i64, (t.x - me.x) as i64);
         let err = angle::diff(want, me.angle);
         let turn = (err / 2).clamp(-1024, 1024);
-        let fire = s.tick % 90 == 0 && err.abs() < 2000;
+        let fire = s.tick.is_multiple_of(90) && err.abs() < 2000;
         action(if err.abs() < 8000 { 1024 } else { 0 }, turn, fire)
     }
 }
