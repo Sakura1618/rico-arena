@@ -8,8 +8,8 @@
 
 use rico_bot::{action, angle, phase, Action, Bot, Start, State};
 
-/// Rounds of `burn` per microsecond on the reference machine (Ryzen 7 9800X3D), measured
-/// with `arena-league` (see docs/reports/m4.md).
+/// Rounds of `burn` per microsecond on the reference machine (Ryzen 7 9800X3D).
+/// Provisional until measured on an idle machine (M4 report).
 const ROUNDS_PER_US: u64 = 1_250;
 const SHARE_PERCENT: u64 = 90;
 

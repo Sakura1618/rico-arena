@@ -11,6 +11,7 @@ use arena_core::{KERNEL_VERSION, RULES_HASH};
 use arena_proto::{Action, Bullet, Start, State, Tank, API_VERSION};
 
 pub mod builtin;
+pub mod frames;
 pub mod js;
 pub mod py;
 pub mod wasm;
@@ -18,10 +19,22 @@ pub mod wasm;
 /// What a bot did with one call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Decision {
-    /// `None` when the call ran out of budget: the decision is skipped.
+    /// `None` when the call ran out of budget: the decision is skipped. For the start
+    /// message, `Some` (an idle action, unused) means the bot finished starting within its
+    /// budget and `None` that it did not, so it sits the game out (see `game::play`).
     pub action: Option<Action>,
     /// Budget used, in the runtime's own unit (fuel, gas, microseconds).
     pub used: u64,
+}
+
+impl Decision {
+    /// The answer to the start message: `finished` within budget or not.
+    pub fn start(finished: bool, used: u64) -> Decision {
+        Decision {
+            action: finished.then(Action::default),
+            used,
+        }
+    }
 }
 
 /// Why a bot lost the game outright.

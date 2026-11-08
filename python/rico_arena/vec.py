@@ -20,9 +20,12 @@ from ._native import (
 MODES = ("duel", "ffa", "teams", "deathmatch")
 
 #: Named, versioned reward presets. ``winloss-v1`` is the default: only the round result
-#: counts. ``shaped-v1`` adds small terms for tanks destroyed, for multi-player modes.
+#: counts. ``winloss-draw-v1`` also charges half a loss for a draw (in 1v1 draws are
+#: almost all trades: both tanks hit within a moment). ``shaped-v1`` adds small terms for
+#: tanks destroyed, for multi-player modes.
 REWARDS = {
     "winloss-v1": dict(win=1.0, loss=-1.0, draw=0.0, enemy_down=0.0, ally_down=0.0, self_down=0.0),
+    "winloss-draw-v1": dict(win=1.0, loss=-1.0, draw=-0.5, enemy_down=0.0, ally_down=0.0, self_down=0.0),
     "shaped-v1": dict(win=1.0, loss=-1.0, draw=0.0, enemy_down=0.2, ally_down=-0.2, self_down=-0.2),
 }
 

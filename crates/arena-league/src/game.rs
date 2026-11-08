@@ -97,6 +97,10 @@ pub fn play(
     let mut stats = vec![SeatStats::default(); n];
     let mut faults: Vec<(usize, String)> = Vec::new();
     let mut died_at = [u32::MAX; MAX_TANKS];
+    // A bot that did not finish starting within its budget sits the game out: it is never
+    // asked to decide, its tank gets no input, and every decision counts as skipped. Over
+    // budget is never a loss (only faults are), but a half-started bot is not run either.
+    let mut started = [false; MAX_TANKS];
 
     for (seat, bot) in bots.iter_mut().enumerate() {
         let start = start_message(
@@ -107,7 +111,10 @@ pub fn play(
             announced.start_us,
         );
         match bot.start(&start) {
-            Ok(d) => stats[seat].start_used = d.used,
+            Ok(d) => {
+                stats[seat].start_used = d.used;
+                started[seat] = d.action.is_some();
+            }
             Err(f) => faults.push((seat, f.to_string())),
         }
     }
@@ -122,6 +129,11 @@ pub fn play(
                 state.skipped = skipped[seat] as u8;
                 let s = &mut stats[seat];
                 s.decisions += 1;
+                if !started[seat] {
+                    s.skipped += 1;
+                    skipped[seat] = true;
+                    continue;
+                }
                 let asked = std::time::Instant::now();
                 let answer = bot.decide(&world, &state);
                 let wall = asked.elapsed().as_micros() as u64;

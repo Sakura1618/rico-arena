@@ -22,6 +22,7 @@ use arena_botrt::wasm::{WasmModule, WasmRuntime};
 use arena_botrt::{js, py};
 use arena_botrt::{Bot, Budget, Decision, Fault};
 use arena_core::rng::{mix, Rng};
+use arena_core::world::MAX_TANKS;
 use arena_core::{round_seed, Config, World, KERNEL_VERSION, RULES_HASH};
 use arena_proto::{Start, State, API_VERSION};
 use serde::{Deserialize, Serialize};
@@ -221,24 +222,25 @@ enum Factory {
     Missing(String),
 }
 
-/// Runtime resources owned by one league thread: its JavaScript worker, started on demand
-/// and replaced if it dies.
+/// Runtime resources owned by one league thread: a JavaScript worker per seat, started on
+/// demand and replaced if it dies. Seats do not share a worker, so a worker killed because
+/// of one bot never costs another bot of the same game anything.
 #[derive(Default)]
 pub struct ThreadCtx {
-    js: Option<js::SharedHost>,
+    js: [Option<js::SharedHost>; MAX_TANKS],
 }
 
 impl ThreadCtx {
-    fn js_host(&mut self, cfg: &SeasonConfig) -> Result<js::SharedHost, Fault> {
-        let alive = self
-            .js
+    fn js_host(&mut self, cfg: &SeasonConfig, seat: usize) -> Result<js::SharedHost, Fault> {
+        let slot = &mut self.js[seat];
+        let alive = slot
             .as_ref()
             .is_some_and(|h| h.lock().is_ok_and(|h| !h.is_dead()));
         if !alive {
             let host = js::JsHost::spawn(&js_config(cfg)).map_err(Fault::Crash)?;
-            self.js = Some(std::sync::Arc::new(std::sync::Mutex::new(host)));
+            *slot = Some(std::sync::Arc::new(std::sync::Mutex::new(host)));
         }
-        Ok(self.js.clone().expect("host just set"))
+        Ok(slot.clone().expect("host just set"))
     }
 }
 
@@ -310,14 +312,17 @@ fn load_bots(cfg: &SeasonConfig, base: &Path) -> Result<Vec<Loaded>, String> {
 }
 
 impl Loaded {
-    fn spawn(&self, cfg: &SeasonConfig, ctx: &mut ThreadCtx) -> Box<dyn Bot> {
+    fn spawn(&self, cfg: &SeasonConfig, ctx: &mut ThreadCtx, seat: usize) -> Box<dyn Bot> {
         match &self.factory {
             Factory::Js(path) => {
                 let budget = Budget {
                     start: cfg.budget_us.start as u64 * cfg.gas_per_us,
                     decide: cfg.budget_us.decide as u64 * cfg.gas_per_us,
                 };
-                match ctx.js_host(cfg).and_then(|h| js::open(&h, path, budget)) {
+                match ctx
+                    .js_host(cfg, seat)
+                    .and_then(|h| js::open(&h, path, budget))
+                {
                     Ok(b) => Box::new(b),
                     Err(f) => Box::new(Failed(f)),
                 }
@@ -447,7 +452,8 @@ pub fn run(cfg: &SeasonConfig, base: &Path, out: &Path, quiet: bool) -> Result<O
                     let mut seat_bots: Vec<Box<dyn Bot>> = spec
                         .entrants
                         .iter()
-                        .map(|&b| bots[b].spawn(cfg, &mut ctx))
+                        .enumerate()
+                        .map(|(seat, &b)| bots[b].spawn(cfg, &mut ctx, seat))
                         .collect();
                     let labels = spec.entrants.iter().map(|&b| bots[b].label()).collect();
                     let rec = play(
@@ -574,6 +580,8 @@ fn python_config(cfg: &SeasonConfig, cache: &mut Option<PathBuf>) -> Result<py::
     Ok(py::PyConfig {
         python: cache.clone().expect("resolved above"),
         sdk,
+        start_budget_us: cfg.budget_us.start as u64,
+        decide_budget_us: cfg.budget_us.decide as u64,
         start_limit: Duration::from_secs(10),
         decide_limit: Duration::from_millis(cfg.python_decide_ms),
         kill_after: Duration::from_secs(5),

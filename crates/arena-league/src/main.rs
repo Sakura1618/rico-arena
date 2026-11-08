@@ -5,7 +5,8 @@
 //!     plays the season; writes manifest, games, replays, ratings and report.md to DIR
 //!     (default: runs/<season name>)
 //! arena-league verify <DIR> [--threads N]
-//!     re-simulates every replay in DIR/replays.bin and checks every hash
+//!     re-simulates every replay in DIR/replays.bin, checks every hash, and checks that
+//!     each game's record in DIR/games.jsonl (which the ratings come from) matches its replay
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -87,8 +88,56 @@ fn run(path: &Path, args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// What a game record must share with its replay.
+#[derive(Debug, PartialEq, Eq)]
+struct Summary {
+    index: u32,
+    seed: u64,
+    players: u8,
+    end_tick: u32,
+    outcome: i32,
+    forfeit: u8,
+}
+
+/// The summaries of `games.jsonl`, in file order.
+fn read_records(path: &Path) -> Result<Vec<Summary>, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    text.lines()
+        .enumerate()
+        .map(|(i, line)| {
+            let v: serde_json::Value = serde_json::from_str(line)
+                .map_err(|e| format!("games.jsonl line {}: {e}", i + 1))?;
+            let num = |k: &str| {
+                v[k].as_i64()
+                    .or_else(|| v[k].as_u64().map(|u| u as i64))
+                    .ok_or_else(|| format!("games.jsonl line {}: no {k}", i + 1))
+            };
+            let mut forfeit = 0u8;
+            for f in v["faults"].as_array().into_iter().flatten() {
+                forfeit |= 1 << f[0].as_u64().unwrap_or(0).min(7);
+            }
+            Ok(Summary {
+                index: num("index")? as u32,
+                seed: v["seed"].as_u64().ok_or("games.jsonl: no seed")?,
+                players: num("players")? as u8,
+                end_tick: num("ticks")? as u32,
+                outcome: num("outcome")? as i32,
+                forfeit,
+            })
+        })
+        .collect()
+}
+
 fn verify(dir: &Path, threads: usize) -> Result<(), String> {
     let replays = season::read_replays(&dir.join("replays.bin"))?;
+    let records = read_records(&dir.join("games.jsonl"))?;
+    if records.len() != replays.len() {
+        return Err(format!(
+            "{} game records but {} replays",
+            records.len(),
+            replays.len()
+        ));
+    }
     let threads = if threads > 0 {
         threads
     } else {
@@ -104,7 +153,23 @@ fn verify(dir: &Path, threads: usize) -> Result<(), String> {
                 let Some((index, bytes)) = replays.get(i) else {
                     break;
                 };
-                let r = Replay::decode(bytes).and_then(|r| r.verify());
+                let r = Replay::decode(bytes).and_then(|r| {
+                    let from_replay = Summary {
+                        index: *index,
+                        seed: r.seed,
+                        players: r.config.players,
+                        end_tick: r.end_tick,
+                        outcome: r.outcome,
+                        forfeit: r.forfeit,
+                    };
+                    if from_replay != records[i] {
+                        return Err(format!(
+                            "game record {:?} does not match its replay {from_replay:?}",
+                            records[i]
+                        ));
+                    }
+                    r.verify()
+                });
                 if let Err(e) = r {
                     failures.lock().unwrap().push((*index, e));
                 }

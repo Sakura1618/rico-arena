@@ -1,29 +1,29 @@
 //! JavaScript and TypeScript bots in a Node worker process (`runtime/js/worker.mjs`),
 //! metered with gas.
 //!
-//! One [`JsHost`] (one Node process) serves one league thread; each bot in a game is a slot
-//! with its own fresh V8 context. Requests and replies are frames on the worker's standard
+//! A [`JsHost`] (one Node process) serves one seat of one league thread, game after game;
+//! each bot is a slot with its own fresh V8 context. Seats never share a process, so a
+//! worker killed for one bot cannot take another bot of the same game down with it. Requests and replies are frames on the worker's standard
 //! input and output (see the worker's header comment). If the worker dies, or does not
 //! answer within [`JsConfig::reply_limit`] (work the gas meter cannot see, such as a huge
 //! built-in sort), the bot whose call was in flight is charged with a crash, the worker is
 //! killed and the host must be respawned.
 
-use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use arena_core::World;
-use arena_proto::{Action, Start, State};
+use arena_proto::{Start, State};
 
+use crate::frames::{self, Frame, Reply, FAULT, OK, OUT_OF_BUDGET, RESULT};
 use crate::{action_input, Bot, Budget, Decision, Fault};
 
 const OPEN: u32 = 20;
 const START: u32 = 1;
 const STATE: u32 = 2;
-const RESULT: u32 = 22;
 const CLOSE: u32 = 23;
 
 /// How to start workers.
@@ -41,20 +41,12 @@ pub struct JsConfig {
     pub reply_limit: Duration,
 }
 
-struct Reply {
-    status: u8,
-    used: u64,
-    action: Action,
-    error: String,
-    log: String,
-}
-
 /// One Node worker process.
 pub struct JsHost {
     child: Child,
     stdin: ChildStdin,
     /// Frames read by the reader thread: (kind, slot, body).
-    replies: Receiver<(u32, u32, Vec<u8>)>,
+    replies: Receiver<Frame>,
     next_slot: u32,
     dead: bool,
     config: JsConfig,
@@ -72,21 +64,7 @@ impl JsHost {
             .spawn()
             .map_err(|e| format!("cannot start {}: {e}", config.node))?;
         let stdin = child.stdin.take().ok_or("no stdin")?;
-        let mut stdout = BufReader::new(child.stdout.take().ok_or("no stdout")?);
-        let (tx, replies) = channel();
-        // Reads frames until the worker exits; the channel closes with it.
-        std::thread::spawn(move || loop {
-            let mut head = [0u8; 12];
-            if stdout.read_exact(&mut head).is_err() {
-                break;
-            }
-            let word =
-                |i: usize| u32::from_le_bytes([head[i], head[i + 1], head[i + 2], head[i + 3]]);
-            let mut body = vec![0u8; word(0) as usize];
-            if stdout.read_exact(&mut body).is_err() || tx.send((word(4), word(8), body)).is_err() {
-                break;
-            }
-        });
+        let replies = frames::spawn_reader(child.stdout.take().ok_or("no stdout")?);
         Ok(JsHost {
             child,
             stdin,
@@ -103,13 +81,7 @@ impl JsHost {
     }
 
     fn send(&mut self, kind: u32, slot: u32, payload: &[u8]) -> std::io::Result<()> {
-        let mut frame = Vec::with_capacity(12 + payload.len());
-        frame.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-        frame.extend_from_slice(&kind.to_le_bytes());
-        frame.extend_from_slice(&slot.to_le_bytes());
-        frame.extend_from_slice(payload);
-        self.stdin.write_all(&frame)?;
-        self.stdin.flush()
+        frames::write_frame(&mut self.stdin, kind, slot, payload)
     }
 
     fn request(&mut self, kind: u32, slot: u32, payload: &[u8]) -> Result<Reply, Fault> {
@@ -119,7 +91,10 @@ impl JsHost {
         let r = match self.send(kind, slot, payload) {
             Err(e) => Err(format!("the JavaScript worker died: {e}")),
             Ok(()) => match self.replies.recv_timeout(self.config.reply_limit) {
-                Ok((kind, from, body)) => Self::parse(slot, kind, from, body),
+                Ok((kind, from, body)) => (kind == RESULT && from == slot)
+                    .then(|| frames::parse_result(&body))
+                    .flatten()
+                    .ok_or_else(|| "malformed reply from the worker".to_string()),
                 Err(RecvTimeoutError::Timeout) => Err(format!(
                     "no reply within {:?}: work outside the gas meter",
                     self.config.reply_limit
@@ -133,30 +108,6 @@ impl JsHost {
             Fault::Crash(e)
         })
     }
-
-    fn parse(slot: u32, kind: u32, from: u32, body: Vec<u8>) -> Result<Reply, String> {
-        let len = body.len();
-        let bad = || String::from("malformed reply from the worker");
-        if kind != RESULT || from != slot || len < 28 {
-            return Err(bad());
-        }
-        let w = |i: usize| {
-            u32::from_le_bytes([body[i], body[i + 1], body[i + 2], body[i + 3]]) as usize
-        };
-        let (err_len, log_len) = (w(20), w(24));
-        if 28 + err_len + log_len != len {
-            return Err(bad());
-        }
-        let mut used = [0u8; 8];
-        used.copy_from_slice(&body[4..12]);
-        Ok(Reply {
-            status: body[0],
-            used: u64::from_le_bytes(used),
-            action: Action::read(&body[12..20]).ok_or_else(bad)?,
-            error: String::from_utf8_lossy(&body[28..28 + err_len]).into_owned(),
-            log: String::from_utf8_lossy(&body[28 + err_len..]).into_owned(),
-        })
-    }
 }
 
 impl Drop for JsHost {
@@ -166,7 +117,7 @@ impl Drop for JsHost {
     }
 }
 
-/// A shared handle: the bots of one game on one league thread use the same worker.
+/// A handle to a worker; the league keeps one per seat of each thread.
 pub type SharedHost = Arc<Mutex<JsHost>>;
 
 /// Opens a bot from `path` in a new slot of `host`. Load and syntax errors are faults.
@@ -185,7 +136,7 @@ pub fn open(host: &SharedHost, path: &Path, budget: Budget) -> Result<JsBot, Fau
         gas_per_ms
     );
     let r = h.request(OPEN, slot, json.as_bytes())?;
-    if r.status != 0 {
+    if r.status != OK {
         return Err(Fault::Protocol(r.error));
     }
     drop(h);
@@ -227,7 +178,7 @@ impl JsBot {
         if self.log.len() < 64 << 10 {
             self.log.push_str(&r.log);
         }
-        if r.status == 2 {
+        if r.status == FAULT {
             return Err(Fault::Crash(r.error));
         }
         Ok(r)
@@ -239,17 +190,14 @@ impl Bot for JsBot {
         let mut b = [0u8; Start::SIZE];
         start.write(&mut b);
         let r = self.call(START, &b)?;
-        Ok(Decision {
-            action: None,
-            used: r.used,
-        })
+        Ok(Decision::start(r.status == OK, r.used))
     }
 
     fn decide(&mut self, _world: &World, state: &State) -> Result<Decision, Fault> {
         let mut b = [0u8; State::SIZE];
         state.write(&mut b);
         let r = self.call(STATE, &b)?;
-        if r.status == 1 {
+        if r.status == OUT_OF_BUDGET {
             return Ok(Decision {
                 action: None,
                 used: r.used,

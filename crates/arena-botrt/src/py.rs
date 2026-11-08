@@ -3,25 +3,27 @@
 //!
 //! The plan treats Python as trusted local code with loose reproducibility: compute is
 //! the wall time of each call measured inside the bot process (`perf_counter`; CPU time
-//! ticks in 15.6 ms steps on Windows), and a wall-clock limit is the insurance. A decision
-//! that does not answer within [`PyConfig::decide_limit`] is skipped (the previous action
-//! holds) and its late reply is discarded by sequence number. A bot that has not answered
-//! anything for [`PyConfig::kill_after`] is killed and loses.
+//! ticks in 15.6 ms steps on Windows). A decision that took longer than the announced
+//! budget ([`PyConfig::decide_budget_us`]) is skipped like any other runtime's: the
+//! previous action holds. A start over [`PyConfig::start_budget_us`] counts as not
+//! finished. The wall-clock limits are the insurance against a bot that does not answer
+//! at all: a decision with no answer within [`PyConfig::decide_limit`] is skipped and its
+//! late reply discarded by sequence number, and a bot that has not answered anything for
+//! [`PyConfig::kill_after`] is killed and loses.
 
-use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use arena_core::World;
-use arena_proto::{Action, Start, State};
+use arena_proto::{Start, State};
 
+use crate::frames::{self, Frame, Reply, FAULT, RESULT};
 use crate::{action_input, Bot, Decision, Fault};
 
 const START: u32 = 1;
 const STATE: u32 = 2;
-const RESULT: u32 = 22;
 
 #[derive(Clone, Debug)]
 pub struct PyConfig {
@@ -29,6 +31,9 @@ pub struct PyConfig {
     pub python: PathBuf,
     /// The directory holding the `rico_bot` package (`sdk/python`).
     pub sdk: PathBuf,
+    /// The announced budgets, microseconds of the bot's own measured time.
+    pub start_budget_us: u64,
+    pub decide_budget_us: u64,
     /// Wall-clock limit of the start message (process start and imports included).
     pub start_limit: Duration,
     /// Wall-clock limit of one decision before it is skipped.
@@ -40,18 +45,10 @@ pub struct PyConfig {
 pub struct PyBot {
     child: Child,
     stdin: ChildStdin,
-    replies: Receiver<(u32, u32, Vec<u8>)>,
+    replies: Receiver<Frame>,
     seq: u32,
     last_heard: Instant,
     config: PyConfig,
-    log: String,
-}
-
-struct Reply {
-    status: u8,
-    used_us: u64,
-    action: Action,
-    error: String,
     log: String,
 }
 
@@ -69,24 +66,11 @@ pub fn spawn(config: &PyConfig, bot: &Path) -> Result<PyBot, Fault> {
         .spawn()
         .map_err(|e| Fault::Crash(format!("cannot start {}: {e}", config.python.display())))?;
     let stdin = child.stdin.take().ok_or(Fault::Crash("no stdin".into()))?;
-    let mut stdout = BufReader::new(
-        child
-            .stdout
-            .take()
-            .ok_or(Fault::Crash("no stdout".into()))?,
-    );
-    let (tx, replies) = channel();
-    std::thread::spawn(move || loop {
-        let mut head = [0u8; 12];
-        if stdout.read_exact(&mut head).is_err() {
-            break;
-        }
-        let word = |i: usize| u32::from_le_bytes([head[i], head[i + 1], head[i + 2], head[i + 3]]);
-        let mut body = vec![0u8; word(0) as usize];
-        if stdout.read_exact(&mut body).is_err() || tx.send((word(4), word(8), body)).is_err() {
-            break;
-        }
-    });
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or(Fault::Crash("no stdout".into()))?;
+    let replies = frames::spawn_reader(stdout);
     Ok(PyBot {
         child,
         stdin,
@@ -95,27 +79,6 @@ pub fn spawn(config: &PyConfig, bot: &Path) -> Result<PyBot, Fault> {
         last_heard: Instant::now(),
         config: config.clone(),
         log: String::new(),
-    })
-}
-
-fn parse(body: &[u8]) -> Option<Reply> {
-    if body.len() < 28 {
-        return None;
-    }
-    let w =
-        |i: usize| u32::from_le_bytes([body[i], body[i + 1], body[i + 2], body[i + 3]]) as usize;
-    let (err_len, log_len) = (w(20), w(24));
-    if 28 + err_len + log_len != body.len() {
-        return None;
-    }
-    let mut used = [0u8; 8];
-    used.copy_from_slice(&body[4..12]);
-    Some(Reply {
-        status: body[0],
-        used_us: u64::from_le_bytes(used),
-        action: Action::read(&body[12..20])?,
-        error: String::from_utf8_lossy(&body[28..28 + err_len]).into_owned(),
-        log: String::from_utf8_lossy(&body[28 + err_len..]).into_owned(),
     })
 }
 
@@ -139,16 +102,7 @@ impl PyBot {
         limit: Duration,
     ) -> Result<Option<Reply>, Fault> {
         self.seq += 1;
-        let mut frame = Vec::with_capacity(12 + payload.len());
-        frame.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-        frame.extend_from_slice(&kind.to_le_bytes());
-        frame.extend_from_slice(&self.seq.to_le_bytes());
-        frame.extend_from_slice(payload);
-        if let Err(e) = self
-            .stdin
-            .write_all(&frame)
-            .and_then(|_| self.stdin.flush())
-        {
+        if let Err(e) = frames::write_frame(&mut self.stdin, kind, self.seq, payload) {
             return Err(self.die(format!("the Python bot exited: {e}")));
         }
         let deadline = Instant::now() + limit;
@@ -157,7 +111,10 @@ impl PyBot {
             match self.replies.recv_timeout(wait) {
                 Ok((kind, seq, body)) => {
                     self.last_heard = Instant::now();
-                    let Some(reply) = (kind == RESULT).then(|| parse(&body)).flatten() else {
+                    let Some(reply) = (kind == RESULT)
+                        .then(|| frames::parse_result(&body))
+                        .flatten()
+                    else {
                         return Err(self.die("malformed reply from the Python bot".into()));
                     };
                     self.keep_log(&reply.log);
@@ -190,11 +147,11 @@ impl Bot for PyBot {
         let limit = self.config.start_limit;
         match self.request(START, &b, limit)? {
             None => Err(self.die(format!("no answer to the start message within {limit:?}"))),
-            Some(r) if r.status == 2 => Err(Fault::Crash(r.error)),
-            Some(r) => Ok(Decision {
-                action: None,
-                used: r.used_us,
-            }),
+            Some(r) if r.status == FAULT => Err(Fault::Crash(r.error)),
+            Some(r) => Ok(Decision::start(
+                r.used <= self.config.start_budget_us,
+                r.used,
+            )),
         }
     }
 
@@ -207,12 +164,13 @@ impl Bot for PyBot {
                 action: None,
                 used: limit.as_micros() as u64,
             }),
-            Some(r) if r.status == 2 => Err(Fault::Crash(r.error)),
+            Some(r) if r.status == FAULT => Err(Fault::Crash(r.error)),
             Some(r) => {
                 action_input(&r.action)?;
                 Ok(Decision {
-                    action: Some(r.action),
-                    used: r.used_us,
+                    // Over budget: skipped, as in every runtime.
+                    action: (r.used <= self.config.decide_budget_us).then_some(r.action),
+                    used: r.used,
                 })
             }
         }

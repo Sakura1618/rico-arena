@@ -35,10 +35,7 @@ impl Bot for Builtin {
         self.bot = BasicBot::new(start.seed);
         self.nav = NavCache::default();
         self.seat = start.seat as usize;
-        Ok(Decision {
-            action: None,
-            used: 0,
-        })
+        Ok(Decision::start(true, 0))
     }
 
     fn decide(&mut self, world: &World, _state: &State) -> Result<Decision, Fault> {

@@ -8,16 +8,64 @@ use crate::game::GameRecord;
 use crate::rating::{bradley_terry, plackett_luce, wilson, Elo, Skill};
 use crate::season::SeasonConfig;
 
-#[derive(Clone, Debug, Default, Serialize)]
-pub struct BotSummary {
-    pub id: String,
-    pub runtime: String,
+/// Results in one mode. A win is finishing first alone (or with allies only); sharing first
+/// place with an opponent is a draw, and every lower place a loss.
+#[derive(Clone, Copy, Debug, Default, Serialize)]
+pub struct Tally {
     pub games: u32,
     pub wins: u32,
     pub draws: u32,
     pub losses: u32,
     pub win_rate: f64,
     pub win_ci95: (f64, f64),
+}
+
+impl Tally {
+    fn add(&mut self, r: SeatResult) {
+        self.games += 1;
+        match r {
+            SeatResult::Win => self.wins += 1,
+            SeatResult::Draw => self.draws += 1,
+            SeatResult::Loss => self.losses += 1,
+        }
+    }
+
+    fn finish(&mut self) {
+        self.win_rate = self.wins as f64 / self.games.max(1) as f64;
+        self.win_ci95 = wilson(self.wins as f64, self.games as f64);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SeatResult {
+    Win,
+    Draw,
+    Loss,
+}
+
+/// The result of `seat` in `g`, from the ranks. A forfeit ranks the faulting seats last and
+/// the rest level, so when every seat forfeits each one has lost; the duel score (ratings,
+/// head-to-head) then has no winner and counts the game as half each.
+fn seat_result(g: &GameRecord, seat: usize) -> SeatResult {
+    if g.ranks[seat] > 0 {
+        return SeatResult::Loss;
+    }
+    let first_alone = (0..g.ranks.len()).all(|o| g.ranks[o] > 0 || g.sides[o] == g.sides[seat]);
+    if first_alone && g.ranks.iter().any(|&r| r > 0) {
+        SeatResult::Win
+    } else {
+        SeatResult::Draw
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct BotSummary {
+    pub id: String,
+    pub runtime: String,
+    /// Games in all modes.
+    pub games: u32,
+    pub duel: Tally,
+    pub ffa_results: Tally,
     pub elo: Option<Elo>,
     pub ffa: Option<Skill>,
     pub ffa_ordinal: Option<f64>,
@@ -94,14 +142,10 @@ pub fn build(cfg: &SeasonConfig, games: &[GameRecord], seconds: f64, threads: us
             let s = &g.stats[seat];
             let summary = &mut bots[b];
             summary.games += 1;
-            let won = g.ranks[seat] == 0 && g.ranks.iter().any(|&r| r > 0);
-            let draw = g.ranks.iter().all(|&r| r == 0);
-            if won {
-                summary.wins += 1;
-            } else if draw {
-                summary.draws += 1;
-            } else {
-                summary.losses += 1;
+            let result = seat_result(g, seat);
+            match g.mode {
+                "duel" => summary.duel.add(result),
+                _ => summary.ffa_results.add(result),
             }
             summary.faults += g.faults.iter().any(|(f, _)| *f == seat) as u32;
             alive[b] += s.alive_ticks as u64;
@@ -120,10 +164,10 @@ pub fn build(cfg: &SeasonConfig, games: &[GameRecord], seconds: f64, threads: us
         match g.mode {
             "duel" => {
                 let (a, b) = (g.entrants[0], g.entrants[1]);
-                let score = match (g.ranks[0], g.ranks[1]) {
-                    (0, 0) => 0.5,
-                    (0, _) => 1.0,
-                    _ => 0.0,
+                let score = match (seat_result(g, 0), seat_result(g, 1)) {
+                    (SeatResult::Win, _) => 1.0,
+                    (_, SeatResult::Win) => 0.0,
+                    _ => 0.5,
                 };
                 duels.push((a, b, score));
                 h2h[a][b].0 += score;
@@ -140,8 +184,8 @@ pub fn build(cfg: &SeasonConfig, games: &[GameRecord], seconds: f64, threads: us
     let elo = bradley_terry(n, &duels);
     for (i, b) in bots.iter_mut().enumerate() {
         let gms = b.games.max(1) as f64;
-        b.win_rate = b.wins as f64 / gms;
-        b.win_ci95 = wilson(b.wins as f64, b.games as f64);
+        b.duel.finish();
+        b.ffa_results.finish();
         b.elo = (elo[i].games > 0).then_some(elo[i]);
         b.ffa = (skills[i].games > 0).then_some(skills[i]);
         b.ffa_ordinal = b.ffa.map(|s| s.ordinal());
@@ -210,6 +254,7 @@ pub fn markdown(r: &Report) -> String {
         for &i in &order {
             let b = &r.bots[i];
             let Some(e) = b.elo else { continue };
+            let d = &b.duel;
             let _ = writeln!(
                 o,
                 "| {} | {} | {:.0} | ±{:.0} | {} | {} | {} | {} | {}（{}～{}） |",
@@ -217,13 +262,13 @@ pub fn markdown(r: &Report) -> String {
                 b.runtime,
                 e.rating,
                 e.ci95,
-                b.games,
-                b.wins,
-                b.draws,
-                b.losses,
-                pct(b.win_rate),
-                pct(b.win_ci95.0),
-                pct(b.win_ci95.1)
+                d.games,
+                d.wins,
+                d.draws,
+                d.losses,
+                pct(d.win_rate),
+                pct(d.win_ci95.0),
+                pct(d.win_ci95.1)
             );
         }
         let _ = writeln!(
@@ -251,10 +296,13 @@ pub fn markdown(r: &Report) -> String {
     if r.bots.iter().any(|b| b.ffa.is_some()) {
         let _ = writeln!(
             o,
-            "\n## 混战评分\n\nWeng–Lin（Plackett–Luce），按名次更新；排序用 μ − 3σ。\n"
+            "\n## 混战评分\n\nWeng–Lin（Plackett–Luce），按名次更新；排序用 μ − 3σ。胜是独得第一，和对手并列第一算平。\n"
         );
-        let _ = writeln!(o, "| bot | μ | σ | μ − 3σ | 局数 |");
-        let _ = writeln!(o, "| --- | --- | --- | --- | --- |");
+        let _ = writeln!(
+            o,
+            "| bot | μ | σ | μ − 3σ | 局数 | 胜 | 平 | 负 | 胜率（95% 区间） |"
+        );
+        let _ = writeln!(o, "| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
         let mut ffa: Vec<usize> = (0..r.bots.len())
             .filter(|&i| r.bots[i].ffa.is_some())
             .collect();
@@ -266,14 +314,21 @@ pub fn markdown(r: &Report) -> String {
         });
         for i in ffa {
             let s = r.bots[i].ffa.unwrap();
+            let t = &r.bots[i].ffa_results;
             let _ = writeln!(
                 o,
-                "| {} | {:.2} | {:.2} | {:.2} | {} |",
+                "| {} | {:.2} | {:.2} | {:.2} | {} | {} | {} | {} | {}（{}～{}） |",
                 r.bots[i].id,
                 s.mu,
                 s.sigma,
                 s.ordinal(),
-                s.games
+                s.games,
+                t.wins,
+                t.draws,
+                t.losses,
+                pct(t.win_rate),
+                pct(t.win_ci95.0),
+                pct(t.win_ci95.1)
             );
         }
     }

@@ -137,6 +137,22 @@ test('code generation, escapes, reserved names and missing decide are faults', a
   w.close();
 });
 
+test('no runtime name is reachable from bot code by a computed property', async () => {
+  const w = new Worker();
+  const path = botFile(`
+    function decide() {
+      const names = Object.getOwnPropertyNames(globalThis).filter((k) => k.startsWith('_' + '_'));
+      log(names.join(','));
+      const entry = globalThis['_' + '_rico'];
+      return { move: names.length * 10 + (entry === undefined ? 1 : 2) };
+    }`);
+  await open(w, 1, path, 50000);
+  await w.send(START, 1, startBytes());
+  const r = await w.send(STATE, 1, stateBytes());
+  assert.deepEqual([r.status, r.action.move], [0, 1], r.log);
+  w.close();
+});
+
 test('gas, the virtual clock and Math.random are deterministic', async () => {
   const src = `
     let t0 = 0;

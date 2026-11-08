@@ -42,7 +42,7 @@ const PRELUDE = (bot) => `
   let __rs = (globalThis.__boot.seedLo ^ Math.imul(globalThis.__boot.seedHi, 0x9e3779b1)) >>> 0;
   const __sdk = '' + globalThis.__boot.sdk;
   delete globalThis.__boot;
-  const __parse = JSON.parse, __freeze = Object.freeze, __define = Object.defineProperty;
+  const __parse = JSON.parse, __freeze = Object.freeze;
   const __trunc = Math.trunc, __imul = Math.imul, __floor = Math.floor, __max = Math.max;
   const __String = String;
   const __OUT = __freeze({});
@@ -91,9 +91,11 @@ ${bot}
   let __startUsed = __loaded[1];
   if (__loaded[0] === 0) [__start, __decide] = __loaded[2];
   const __num = (v) => { const n = +v; return n === n ? __trunc(n) : 0; };
-  __define(globalThis, '__rico', { value: __freeze({
-    // kind: 'start' | 'decide'; json: the message. Returns [status, used, move, turn, fire, special, log].
-    call(kind, json, gas) {
+  // The entry point is this script's completion value, held by the worker: it is never
+  // stored anywhere bot code can reach (a global would be reachable as globalThis['_' + '_x']
+  // and calling it again from inside a decision would refill the meter).
+  // kind: 'start' | 'decide'; json: the message. Returns [status, used, move, turn, fire, special, log].
+  return (kind, json, gas) => {
       const msg = __parse(json);
       if (kind === 'start') {
         if (__loaded[0] !== 0) return [1, __startUsed, 0, 0, 0, 0, __logText];
@@ -110,8 +112,7 @@ ${bot}
       const out = __logText; __logText = '';
       const a = r[2] || [0, 0, 0, 0];
       return [r[0], r[1], a[0], a[1], a[2], a[3], out];
-    },
-  }), writable: false, configurable: false, enumerable: false });
+  };
 })();
 `;
 
@@ -125,8 +126,7 @@ function compile(path) {
   return script;
 }
 
-const slots = new Map(); // slot -> { ctx, opts, game }
-const callScript = new vm.Script('__rico.call(__k, __j, __g)');
+const slots = new Map(); // slot -> { opts, ctx, entry }
 
 function bigintParts(v) {
   return { lo: Number(v & 0xffffffffn), hi: Number((v >> 32n) & 0xffffffffn) };
@@ -138,11 +138,9 @@ function plain(obj) {
 }
 
 function call(slot, kind, msg, gas) {
-  const s = slots.get(slot);
-  s.ctx.__k = kind; s.ctx.__j = plain(msg); s.ctx.__g = gas;
   // No per-call timeout here: a timed vm call costs a watchdog thread per call (about
   // 200 microseconds). The host enforces a wall-clock limit on every reply instead.
-  return callScript.runInContext(s.ctx);
+  return slots.get(slot).entry(kind, plain(msg), gas);
 }
 
 function result(status, used, action, error, log) {
@@ -169,7 +167,7 @@ function handle(kind, slot, payload) {
     if (kind === OPEN) {
       const opts = JSON.parse(payload.toString('utf8'));
       compile(opts.path); // compile errors are reported here, before the game
-      slots.set(slot, { opts, ctx: null });
+      slots.set(slot, { opts, ctx: null, entry: null });
       return result(OK, 0);
     }
     const s = slots.get(slot);
@@ -180,7 +178,7 @@ function handle(kind, slot, payload) {
       const seed = bigintParts(BigInt.asUintN(64, game.seed));
       s.ctx = vm.createContext({}, { codeGeneration: { strings: false, wasm: false }, microtaskMode: 'afterEvaluate' });
       s.ctx.__boot = { gasStart: s.opts.gasStart, gasPerMs: s.opts.gasPerMs, seedLo: seed.lo, seedHi: seed.hi, sdk: SDK_JSON };
-      compile(s.opts.path).runInContext(s.ctx, { timeout: CALL_TIMEOUT_MS });
+      s.entry = compile(s.opts.path).runInContext(s.ctx, { timeout: CALL_TIMEOUT_MS });
       const r = call(slot, 'start', game, s.opts.gasStart);
       return result(r[0], r[1], null, '', r[6]);
     }
