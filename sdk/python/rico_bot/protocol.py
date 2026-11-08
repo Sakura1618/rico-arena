@@ -102,42 +102,49 @@ class Start:
     decide_budget_us: int = 0
     start_budget_us: int = 0
 
+    _S = struct.Struct("<IIQQBBBBii16I17I16III")
+
     @classmethod
     def read(cls, b, o: int = 0) -> "Start":
+        v = cls._S.unpack_from(b, o)
         return cls(
-            struct.unpack_from("<I", b, o + 0)[0],
-            struct.unpack_from("<I", b, o + 4)[0],
-            struct.unpack_from("<Q", b, o + 8)[0],
-            struct.unpack_from("<Q", b, o + 16)[0],
-            struct.unpack_from("<B", b, o + 24)[0],
-            struct.unpack_from("<B", b, o + 25)[0],
-            struct.unpack_from("<B", b, o + 26)[0],
-            struct.unpack_from("<B", b, o + 27)[0],
-            struct.unpack_from("<i", b, o + 28)[0],
-            struct.unpack_from("<i", b, o + 32)[0],
-            list(struct.unpack_from("<16I", b, o + 36)),
-            list(struct.unpack_from("<17I", b, o + 100)),
-            list(struct.unpack_from("<16I", b, o + 168)),
-            struct.unpack_from("<I", b, o + 232)[0],
-            struct.unpack_from("<I", b, o + 236)[0],
+            v[0],
+            v[1],
+            v[2],
+            v[3],
+            v[4],
+            v[5],
+            v[6],
+            v[7],
+            v[8],
+            v[9],
+            list(v[10:26]),
+            list(v[26:43]),
+            list(v[43:59]),
+            v[59],
+            v[60],
         )
 
     def write(self, b, o: int = 0) -> None:
-        struct.pack_into("<I", b, o + 0, self.api_version)
-        struct.pack_into("<I", b, o + 4, self.kernel_version)
-        struct.pack_into("<Q", b, o + 8, self.rules_hash)
-        struct.pack_into("<Q", b, o + 16, self.seed)
-        struct.pack_into("<B", b, o + 24, self.mode)
-        struct.pack_into("<B", b, o + 25, self.players)
-        struct.pack_into("<B", b, o + 26, self.seat)
-        struct.pack_into("<B", b, o + 27, self.side)
-        struct.pack_into("<i", b, o + 28, self.cols)
-        struct.pack_into("<i", b, o + 32, self.rows)
-        struct.pack_into("<16I", b, o + 36, *self.active)
-        struct.pack_into("<17I", b, o + 100, *self.hwall)
-        struct.pack_into("<16I", b, o + 168, *self.vwall)
-        struct.pack_into("<I", b, o + 232, self.decide_budget_us)
-        struct.pack_into("<I", b, o + 236, self.start_budget_us)
+        self._S.pack_into(
+            b,
+            o,
+            self.api_version,
+            self.kernel_version,
+            self.rules_hash,
+            self.seed,
+            self.mode,
+            self.players,
+            self.seat,
+            self.side,
+            self.cols,
+            self.rows,
+            *self.active,
+            *self.hwall,
+            *self.vwall,
+            self.decide_budget_us,
+            self.start_budget_us,
+        )
 
 
 @dataclass
@@ -154,27 +161,34 @@ class Tank:
     alive: int = 0
     side: int = 0
 
+    _S = struct.Struct("<iiiHHBBH")
+
     @classmethod
     def read(cls, b, o: int = 0) -> "Tank":
+        v = cls._S.unpack_from(b, o)
         return cls(
-            struct.unpack_from("<i", b, o + 0)[0],
-            struct.unpack_from("<i", b, o + 4)[0],
-            struct.unpack_from("<i", b, o + 8)[0],
-            struct.unpack_from("<H", b, o + 12)[0],
-            struct.unpack_from("<H", b, o + 14)[0],
-            struct.unpack_from("<B", b, o + 16)[0],
-            struct.unpack_from("<B", b, o + 17)[0],
+            v[0],
+            v[1],
+            v[2],
+            v[3],
+            v[4],
+            v[5],
+            v[6],
         )
 
     def write(self, b, o: int = 0) -> None:
-        struct.pack_into("<i", b, o + 0, self.x)
-        struct.pack_into("<i", b, o + 4, self.y)
-        struct.pack_into("<i", b, o + 8, self.score)
-        struct.pack_into("<H", b, o + 12, self.angle)
-        struct.pack_into("<H", b, o + 14, self.respawn)
-        struct.pack_into("<B", b, o + 16, self.alive)
-        struct.pack_into("<B", b, o + 17, self.side)
-        struct.pack_into("<H", b, o + 18, 0)
+        self._S.pack_into(
+            b,
+            o,
+            self.x,
+            self.y,
+            self.score,
+            self.angle,
+            self.respawn,
+            self.alive,
+            self.side,
+            0,
+        )
 
 
 @dataclass
@@ -192,28 +206,35 @@ class Bullet:
     owner: int = 0
     armed: int = 0
 
+    _S = struct.Struct("<IiiiiHBB")
+
     @classmethod
     def read(cls, b, o: int = 0) -> "Bullet":
+        v = cls._S.unpack_from(b, o)
         return cls(
-            struct.unpack_from("<I", b, o + 0)[0],
-            struct.unpack_from("<i", b, o + 4)[0],
-            struct.unpack_from("<i", b, o + 8)[0],
-            struct.unpack_from("<i", b, o + 12)[0],
-            struct.unpack_from("<i", b, o + 16)[0],
-            struct.unpack_from("<H", b, o + 20)[0],
-            struct.unpack_from("<B", b, o + 22)[0],
-            struct.unpack_from("<B", b, o + 23)[0],
+            v[0],
+            v[1],
+            v[2],
+            v[3],
+            v[4],
+            v[5],
+            v[6],
+            v[7],
         )
 
     def write(self, b, o: int = 0) -> None:
-        struct.pack_into("<I", b, o + 0, self.id)
-        struct.pack_into("<i", b, o + 4, self.x)
-        struct.pack_into("<i", b, o + 8, self.y)
-        struct.pack_into("<i", b, o + 12, self.vx)
-        struct.pack_into("<i", b, o + 16, self.vy)
-        struct.pack_into("<H", b, o + 20, self.life)
-        struct.pack_into("<B", b, o + 22, self.owner)
-        struct.pack_into("<B", b, o + 23, self.armed)
+        self._S.pack_into(
+            b,
+            o,
+            self.id,
+            self.x,
+            self.y,
+            self.vx,
+            self.vy,
+            self.life,
+            self.owner,
+            self.armed,
+        )
 
 
 @dataclass
@@ -274,18 +295,25 @@ class Action:
     fire: int = 0
     special: int = 0
 
+    _S = struct.Struct("<hhBBH")
+
     @classmethod
     def read(cls, b, o: int = 0) -> "Action":
+        v = cls._S.unpack_from(b, o)
         return cls(
-            struct.unpack_from("<h", b, o + 0)[0],
-            struct.unpack_from("<h", b, o + 2)[0],
-            struct.unpack_from("<B", b, o + 4)[0],
-            struct.unpack_from("<B", b, o + 5)[0],
+            v[0],
+            v[1],
+            v[2],
+            v[3],
         )
 
     def write(self, b, o: int = 0) -> None:
-        struct.pack_into("<h", b, o + 0, self.move)
-        struct.pack_into("<h", b, o + 2, self.turn)
-        struct.pack_into("<B", b, o + 4, self.fire)
-        struct.pack_into("<B", b, o + 5, self.special)
-        struct.pack_into("<H", b, o + 6, 0)
+        self._S.pack_into(
+            b,
+            o,
+            self.move,
+            self.turn,
+            self.fire,
+            self.special,
+            0,
+        )

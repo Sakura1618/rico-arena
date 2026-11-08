@@ -14,3 +14,4 @@ dist/
 runs/
 .pytest_cache/
 *.egg-info/
+sdk/cpp/build/

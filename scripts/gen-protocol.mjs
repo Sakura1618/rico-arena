@@ -222,6 +222,23 @@ function py() {
       if (f.count) o.push(`    ${f.name}: list[${t}] = field(default_factory=${f.scalar ? `lambda: [0] * ${f.count}` : `lambda: [${f.inner.name}() for _ in range(${f.count})]`})`);
       else o.push(`    ${f.name}: ${t} = ${f.scalar ? '0' : `field(default_factory=${f.inner.name})`}`);
     }
+    if (s.fields.every((f) => f.scalar)) {
+      // All scalars: one precompiled struct.Struct reads and writes the whole record.
+      const fmt = '<' + s.fields.map((f) => `${f.count || ''}${f.scalar.py}`).join('');
+      o.push('', `    _S = struct.Struct("${fmt}")`, '', '    @classmethod', `    def read(cls, b, o: int = 0) -> "${s.name}":`, '        v = cls._S.unpack_from(b, o)', '        return cls(');
+      let at = 0;
+      for (const f of s.fields) {
+        if (!f.pad) o.push(f.count ? `            list(v[${at}:${at + f.count}]),` : `            v[${at}],`);
+        at += f.count || 1;
+      }
+      o.push('        )', '', '    def write(self, b, o: int = 0) -> None:', '        self._S.pack_into(', '            b,', '            o,');
+      for (const f of s.fields) {
+        if (f.pad) o.push(f.count ? `            *([0] * ${f.count}),` : '            0,');
+        else o.push(f.count ? `            *self.${f.name},` : `            self.${f.name},`);
+      }
+      o.push('        )');
+      continue;
+    }
     o.push('', '    @classmethod', `    def read(cls, b, o: int = 0) -> "${s.name}":`, '        return cls(');
     for (const f of s.fields.filter((f) => !f.pad)) {
       if (f.scalar && f.count) o.push(`            list(struct.unpack_from("<${f.count}${f.scalar.py}", b, o + ${f.offset})),`);

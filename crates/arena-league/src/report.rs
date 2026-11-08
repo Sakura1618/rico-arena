@@ -53,7 +53,8 @@ pub struct Report {
 fn per_us(runtime: &str, cfg: &SeasonConfig) -> Option<f64> {
     match runtime {
         "wasm" => Some(cfg.fuel_per_us as f64),
-        "js" | "python" => Some(1.0),
+        "js" => Some(cfg.gas_per_us as f64),
+        "python" => Some(1.0),
         _ => None,
     }
 }

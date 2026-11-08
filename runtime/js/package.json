@@ -1,0 +1,13 @@
+{
+  "name": "rico-js-runtime",
+  "private": true,
+  "type": "module",
+  "description": "Runs JavaScript and TypeScript bots for the league: gas metering, virtual clock, one fresh context per game.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "acorn": "8.19.0",
+    "acorn-walk": "8.3.5"
+  }
+}

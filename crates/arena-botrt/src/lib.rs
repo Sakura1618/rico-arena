@@ -11,6 +11,8 @@ use arena_core::{KERNEL_VERSION, RULES_HASH};
 use arena_proto::{Action, Bullet, Start, State, Tank, API_VERSION};
 
 pub mod builtin;
+pub mod js;
+pub mod py;
 pub mod wasm;
 
 /// What a bot did with one call.

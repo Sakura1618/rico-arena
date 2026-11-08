@@ -52,22 +52,39 @@ jobs:
           cargo fmt --manifest-path sdk/rust/Cargo.toml --all --check
           cargo clippy --manifest-path sdk/rust/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
           cargo build --manifest-path sdk/rust/Cargo.toml --release --target wasm32-unknown-unknown
+      - name: JavaScript runtime dependencies (for the runtime tests)
+        run: npm ci --prefix runtime/js
       - run: cargo test --workspace
 
   league:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Install pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
-      - name: Build the league tool and the Rust baseline bot
+      - name: Install clang and lld (C++ bots to wasm32)
+        run: sudo apt-get install -y -qq clang lld
+      - name: JavaScript runtime, and its tests
+        run: |
+          npm ci --prefix runtime/js
+          npm test --prefix runtime/js
+      - name: Build the league tool and the baseline bots
         run: |
           cargo build --release -q -p arena-league
           cargo build --manifest-path sdk/rust/Cargo.toml --release -q --target wasm32-unknown-unknown
-      - name: Smoke season, then re-simulate every replay
+          sh sdk/cpp/build.sh sdk/cpp/bots/basic.cpp sdk/cpp/build/basic.wasm
+      - name: Smoke season with every runtime, then re-simulate every replay
         run: |
-          ./target/release/arena-league run seasons/smoke-rust.json --out "$RUNNER_TEMP/smoke-rust"
-          ./target/release/arena-league verify "$RUNNER_TEMP/smoke-rust"
+          ./target/release/arena-league run seasons/smoke.json --out "$RUNNER_TEMP/smoke"
+          ./target/release/arena-league verify "$RUNNER_TEMP/smoke"
+          grep -c '"faults":\[\]' "$RUNNER_TEMP/smoke/games.jsonl"
+          ! grep -q '"faults":\[\[' "$RUNNER_TEMP/smoke/games.jsonl"
 
   kernel:
     runs-on: ubuntu-latest

@@ -1,0 +1,37 @@
+{
+  "name": "smoke",
+  "seed": 2,
+  "bots": [
+    {
+      "id": "builtin",
+      "runtime": "builtin"
+    },
+    {
+      "id": "rust-basic",
+      "runtime": "wasm",
+      "path": "../sdk/rust/target/wasm32-unknown-unknown/release/basic_bot.wasm"
+    },
+    {
+      "id": "ts-basic",
+      "runtime": "js",
+      "path": "../sdk/ts/bots/basic.ts"
+    },
+    {
+      "id": "cpp-basic",
+      "runtime": "wasm",
+      "path": "../sdk/cpp/build/basic.wasm"
+    },
+    {
+      "id": "py-basic",
+      "runtime": "python",
+      "path": "../sdk/python/bots/basic.py"
+    }
+  ],
+  "duel": {
+    "games": 800,
+    "symmetric": true
+  },
+  "ffa": {
+    "games": 100
+  }
+}

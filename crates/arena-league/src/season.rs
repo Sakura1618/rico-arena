@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 
 use arena_botrt::builtin::Builtin;
 use arena_botrt::wasm::{WasmModule, WasmRuntime};
+use arena_botrt::{js, py};
 use arena_botrt::{Bot, Budget, Decision, Fault};
 use arena_core::rng::{mix, Rng};
 use arena_core::{round_seed, Config, World, KERNEL_VERSION, RULES_HASH};
@@ -45,6 +46,28 @@ fn default_budget() -> BudgetUs {
 }
 fn default_fuel() -> u64 {
     24_000
+}
+fn default_gas() -> u64 {
+    1_500
+}
+fn default_node() -> String {
+    "node".into()
+}
+fn default_js_worker() -> String {
+    "runtime/js/worker.mjs".into()
+}
+fn default_python() -> Vec<String> {
+    if cfg!(windows) {
+        vec!["py".into(), "-3".into()]
+    } else {
+        vec!["python3".into()]
+    }
+}
+fn default_python_sdk() -> String {
+    "sdk/python".into()
+}
+fn default_python_decide_ms() -> u64 {
+    50
 }
 fn default_threads() -> usize {
     0
@@ -84,6 +107,24 @@ pub struct SeasonConfig {
     /// WebAssembly fuel per microsecond of budget (M0: about 24 000 on the reference machine).
     #[serde(default = "default_fuel")]
     pub fuel_per_us: u64,
+    /// JavaScript gas per microsecond of budget (`node runtime/js/calibrate.mjs`).
+    #[serde(default = "default_gas")]
+    pub gas_per_us: u64,
+    /// The Node executable for JavaScript and TypeScript bots.
+    #[serde(default = "default_node")]
+    pub node: String,
+    /// The JavaScript worker, relative to the working directory.
+    #[serde(default = "default_js_worker")]
+    pub js_worker: String,
+    /// The Python command (resolved once to the interpreter's path).
+    #[serde(default = "default_python")]
+    pub python: Vec<String>,
+    /// The directory holding the `rico_bot` package, relative to the working directory.
+    #[serde(default = "default_python_sdk")]
+    pub python_sdk: String,
+    /// Wall-clock limit of one Python decision before it is skipped, milliseconds.
+    #[serde(default = "default_python_decide_ms")]
+    pub python_decide_ms: u64,
     pub bots: Vec<BotEntry>,
     #[serde(default)]
     pub duel: Option<Block>,
@@ -175,7 +216,40 @@ impl Bot for Failed {
 enum Factory {
     Builtin,
     Wasm(WasmModule),
+    Js(PathBuf),
+    Python(PathBuf, py::PyConfig),
     Missing(String),
+}
+
+/// Runtime resources owned by one league thread: its JavaScript worker, started on demand
+/// and replaced if it dies.
+#[derive(Default)]
+pub struct ThreadCtx {
+    js: Option<js::SharedHost>,
+}
+
+impl ThreadCtx {
+    fn js_host(&mut self, cfg: &SeasonConfig) -> Result<js::SharedHost, Fault> {
+        let alive = self
+            .js
+            .as_ref()
+            .is_some_and(|h| h.lock().is_ok_and(|h| !h.is_dead()));
+        if !alive {
+            let host = js::JsHost::spawn(&js_config(cfg)).map_err(Fault::Crash)?;
+            self.js = Some(std::sync::Arc::new(std::sync::Mutex::new(host)));
+        }
+        Ok(self.js.clone().expect("host just set"))
+    }
+}
+
+fn js_config(cfg: &SeasonConfig) -> js::JsConfig {
+    js::JsConfig {
+        node: cfg.node.clone(),
+        worker: PathBuf::from(&cfg.js_worker),
+        gas_per_us: cfg.gas_per_us,
+        heap_mb: 512,
+        reply_limit: std::time::Duration::from_secs(5),
+    }
 }
 
 struct Loaded {
@@ -193,6 +267,7 @@ fn sha256(bytes: &[u8]) -> String {
 
 fn load_bots(cfg: &SeasonConfig, base: &Path) -> Result<Vec<Loaded>, String> {
     let wasm = WasmRuntime::new()?;
+    let mut python: Option<PathBuf> = None;
     let mut out = Vec::new();
     for e in &cfg.bots {
         let (factory, sha) = match e.runtime.as_str() {
@@ -209,6 +284,20 @@ fn load_bots(cfg: &SeasonConfig, base: &Path) -> Result<Vec<Loaded>, String> {
                     ),
                 }
             }
+            "python" => {
+                let path = base.join(&e.path);
+                let bytes = fs::read(&path).map_err(|err| format!("{}: {err}", path.display()))?;
+                let abs = fs::canonicalize(&path).map_err(|err| err.to_string())?;
+                let config = python_config(cfg, &mut python)?;
+                (Factory::Python(abs, config), sha256(&bytes))
+            }
+            "js" => {
+                let path = base.join(&e.path);
+                let bytes = fs::read(&path).map_err(|err| format!("{}: {err}", path.display()))?;
+                // The worker resolves paths itself, from its own working directory.
+                let abs = fs::canonicalize(&path).map_err(|err| err.to_string())?;
+                (Factory::Js(abs), sha256(&bytes))
+            }
             other => return Err(format!("bot {}: unknown runtime {other:?}", e.id)),
         };
         out.push(Loaded {
@@ -221,8 +310,18 @@ fn load_bots(cfg: &SeasonConfig, base: &Path) -> Result<Vec<Loaded>, String> {
 }
 
 impl Loaded {
-    fn spawn(&self, cfg: &SeasonConfig) -> Box<dyn Bot> {
+    fn spawn(&self, cfg: &SeasonConfig, ctx: &mut ThreadCtx) -> Box<dyn Bot> {
         match &self.factory {
+            Factory::Js(path) => {
+                let budget = Budget {
+                    start: cfg.budget_us.start as u64 * cfg.gas_per_us,
+                    decide: cfg.budget_us.decide as u64 * cfg.gas_per_us,
+                };
+                match ctx.js_host(cfg).and_then(|h| js::open(&h, path, budget)) {
+                    Ok(b) => Box::new(b),
+                    Err(f) => Box::new(Failed(f)),
+                }
+            }
             Factory::Builtin => Box::new(Builtin::new()),
             Factory::Wasm(m) => {
                 let budget = Budget {
@@ -234,6 +333,10 @@ impl Loaded {
                     Err(f) => Box::new(Failed(f)),
                 }
             }
+            Factory::Python(path, config) => match py::spawn(config, path) {
+                Ok(b) => Box::new(b),
+                Err(f) => Box::new(Failed(f)),
+            },
             Factory::Missing(why) => Box::new(Failed(Fault::Protocol(why.clone()))),
         }
     }
@@ -262,6 +365,10 @@ struct Manifest<'a> {
     wasmtime: &'static str,
     budget_us: &'a BudgetUs,
     fuel_per_us: u64,
+    gas_per_us: u64,
+    /// Node and V8 versions, when JavaScript bots play (strict reruns need the same V8).
+    node: Option<String>,
+    python: Option<String>,
     bots: Vec<ManifestBot<'a>>,
 }
 
@@ -293,6 +400,13 @@ pub fn run(cfg: &SeasonConfig, base: &Path, out: &Path, quiet: bool) -> Result<O
         wasmtime: WASMTIME_VERSION,
         budget_us: &cfg.budget_us,
         fuel_per_us: cfg.fuel_per_us,
+        gas_per_us: cfg.gas_per_us,
+        node: bots
+            .iter()
+            .any(|b| matches!(b.factory, Factory::Js(_)))
+            .then(|| node_version(&cfg.node))
+            .flatten(),
+        python: python_version(&bots),
         bots: bots
             .iter()
             .map(|b| ManifestBot {
@@ -325,23 +439,30 @@ pub fn run(cfg: &SeasonConfig, base: &Path, out: &Path, quiet: bool) -> Result<O
     let started = Instant::now();
     std::thread::scope(|s| {
         for _ in 0..threads {
-            s.spawn(|| loop {
-                let i = next.fetch_add(1, Ordering::Relaxed);
-                let Some(spec) = games.get(i) else { break };
-                let mut seat_bots: Vec<Box<dyn Bot>> =
-                    spec.entrants.iter().map(|&b| bots[b].spawn(cfg)).collect();
-                let labels = spec.entrants.iter().map(|&b| bots[b].label()).collect();
-                let rec = play(
-                    spec.index,
-                    spec.config,
-                    spec.seed,
-                    spec.entrants.clone(),
-                    labels,
-                    &mut seat_bots,
-                    announced,
-                );
-                results.lock().unwrap()[i] = Some(rec);
-                done.fetch_add(1, Ordering::Relaxed);
+            s.spawn(|| {
+                let mut ctx = ThreadCtx::default();
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(spec) = games.get(i) else { break };
+                    let mut seat_bots: Vec<Box<dyn Bot>> = spec
+                        .entrants
+                        .iter()
+                        .map(|&b| bots[b].spawn(cfg, &mut ctx))
+                        .collect();
+                    let labels = spec.entrants.iter().map(|&b| bots[b].label()).collect();
+                    let rec = play(
+                        spec.index,
+                        spec.config,
+                        spec.seed,
+                        spec.entrants.clone(),
+                        labels,
+                        &mut seat_bots,
+                        announced,
+                    );
+                    drop(seat_bots);
+                    results.lock().unwrap()[i] = Some(rec);
+                    done.fetch_add(1, Ordering::Relaxed);
+                }
             });
         }
         if !quiet {
@@ -420,4 +541,53 @@ pub fn read_replays(path: &Path) -> Result<Vec<(u32, Vec<u8>)>, String> {
         return Err("trailing bytes in replay file".into());
     }
     Ok(out)
+}
+
+/// `node vX (V8 Y)` of the given Node executable.
+fn node_version(node: &str) -> Option<String> {
+    let out = std::process::Command::new(node)
+        .args([
+            "-p",
+            "process.version + ' (V8 ' + process.versions.v8 + ')'",
+        ])
+        .output()
+        .ok()?;
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// The Python runtime settings; resolves the interpreter's path once per season.
+fn python_config(cfg: &SeasonConfig, cache: &mut Option<PathBuf>) -> Result<py::PyConfig, String> {
+    if cache.is_none() {
+        let (cmd, args) = cfg.python.split_first().ok_or("empty python command")?;
+        let out = std::process::Command::new(cmd)
+            .args(args)
+            .args(["-c", "import sys; print(sys.executable)"])
+            .output()
+            .map_err(|e| format!("cannot run {cmd}: {e}"))?;
+        let exe = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if exe.is_empty() {
+            return Err(format!("{cmd} did not report its executable"));
+        }
+        *cache = Some(PathBuf::from(exe));
+    }
+    let sdk = fs::canonicalize(&cfg.python_sdk).map_err(|e| format!("{}: {e}", cfg.python_sdk))?;
+    Ok(py::PyConfig {
+        python: cache.clone().expect("resolved above"),
+        sdk,
+        start_limit: Duration::from_secs(10),
+        decide_limit: Duration::from_millis(cfg.python_decide_ms),
+        kill_after: Duration::from_secs(5),
+    })
+}
+
+/// `Python X.Y.Z` of the season's interpreter.
+fn python_version(bots: &[Loaded]) -> Option<String> {
+    bots.iter().find_map(|b| match &b.factory {
+        Factory::Python(_, c) => std::process::Command::new(&c.python)
+            .arg("--version")
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()),
+        _ => None,
+    })
 }
