@@ -21,7 +21,6 @@
     barrelHalf: X.arena_param(3), bulletR: X.arena_param(4), wall: X.arena_param(5),
     cell: X.arena_param(6), levels: X.arena_param(12),
   };
-  const TURN_AU = 869; // only used by the bot's aiming heuristic
   const SNAP = 257;
   const hex64 = (v) => BigInt.asUintN(64, BigInt(v)).toString(16).padStart(16, '0');
   $('kver').textContent = X.arena_kernel_version();
@@ -50,7 +49,6 @@
   let hold = null; // { until, text } while showing a round result
   let paused = false;
   const pendingFire = { p1: false, p2: false };
-  const bots = [0, 1, 2, 3].map(() => ({ mv: 0, turn: 0, wobble: 0 }));
 
   function defaultSeats(players) {
     return ['p1', 'p2', 'bot', 'bot'].slice(0, players);
@@ -139,34 +137,18 @@
     return { mv: axis(keys[0], keys[1]) * P.levels, turn: axis(keys[2], keys[3]) * P.levels, fire };
   }
 
-  // A deliberately simple opponent: turn toward the nearest enemy, drive, shoot when aimed.
-  function botInput(seat, decide) {
-    const b = bots[seat];
-    const me = snap.tanks[seat];
-    if (!decide) return { mv: b.mv, turn: b.turn, fire: false };
-    let best = null;
-    for (const [j, t] of snap.tanks.entries()) {
-      if (j === seat || !t.alive || t.side === me.side) continue;
-      const d = Math.hypot(t.x - me.x, t.y - me.y);
-      if (!best || d < best.d) best = { t, d };
-    }
-    if (!best) { b.mv = 0; b.turn = 0; return { mv: 0, turn: 0, fire: false }; }
-    if (Math.random() < 0.02) b.wobble = (Math.random() - 0.5) * 16000;
-    const want = (Math.atan2(best.t.y - me.y, best.t.x - me.x) / (2 * Math.PI)) * 65536 + b.wobble;
-    const diff = ((((want - me.angle) % 65536) + 98304) % 65536) - 32768;
-    b.turn = Math.max(-P.levels, Math.min(P.levels, Math.round((diff / TURN_AU) * P.levels)));
-    b.mv = Math.abs(diff) < 9000 && best.d > 1.2 * P.cell ? P.levels : Math.abs(diff) < 9000 ? 0 : Math.round(P.levels * 0.3);
-    const fire = Math.abs(diff - b.wobble) < 900 && best.d < 5 * P.cell && Math.random() < 0.12;
-    return { mv: b.mv, turn: b.turn, fire };
-  }
-
   // ---- simulation ---------------------------------------------------------------------------
   function tick() {
-    const decide = snap.tick % 2 === 0; // AI decides at 30 Hz (R-AI-002)
     match.seats.forEach((who, seat) => {
+      // The built-in bot (the same one the batch environment trains against) decides inside
+      // the kernel module on the same ticks as there: every second tick once the countdown
+      // is over. Its input holds between decisions.
+      if (who === 'bot') {
+        X.arena_bot(seat);
+        return;
+      }
       let i = { mv: 0, turn: 0, fire: false };
       if (who === 'p1' || who === 'p2') i = humanInput(who);
-      else if (who === 'bot' && snap.tanks[seat]?.alive) i = botInput(seat, decide);
       X.arena_input(seat, i.mv, i.turn, i.fire ? 1 : 0);
     });
     X.arena_step();

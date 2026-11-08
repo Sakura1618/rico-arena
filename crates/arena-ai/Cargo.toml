@@ -1,0 +1,12 @@
+[package]
+name = "arena-ai"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Navigation, visibility, the built-in scripted bot and the observation encoder."
+
+[dependencies]
+arena-core = { path = "../arena-core" }
+
+[lints]
+workspace = true

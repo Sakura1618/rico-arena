@@ -1,0 +1,31 @@
+[package]
+name = "arena-py"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Python bindings: the batched environment as a NumPy-backed extension module."
+
+# A workspace of its own: building PyO3 needs a Python interpreter, which the kernel's
+# workspace and its Windows CI job should not depend on.
+[workspace]
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+arena-core = { path = "../crates/arena-core" }
+arena-ai = { path = "../crates/arena-ai" }
+arena-batch = { path = "../crates/arena-batch" }
+numpy = "0.30"
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py310"] }
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = "fat"
+panic = "unwind"
+
+# PyO3's macros expand to unsafe code; this crate writes none of its own.
+[lints.rust]
+unsafe_code = "deny"

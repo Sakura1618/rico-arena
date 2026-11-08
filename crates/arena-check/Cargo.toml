@@ -7,6 +7,8 @@ description = "Kernel verification: invariant fuzzing, throughput benchmark, gol
 
 [dependencies]
 arena-core = { path = "../arena-core" }
+arena-batch = { path = "../arena-batch" }
+arena-ai = { path = "../arena-ai" }
 
 [lints]
 workspace = true

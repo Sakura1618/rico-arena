@@ -177,7 +177,7 @@ kbd { font-family: var(--font-data); font-size: 12px; color: var(--ink); border:
         <li>玩家 2：<kbd>↑</kbd><kbd>↓</kbd> 前进后退，<kbd>←</kbd><kbd>→</kbd> 转向，<kbd>Enter</kbd> 开火</li>
         <li><kbd>P</kbd> 暂停，<kbd>N</kbd> 暂停时单步</li>
       </ul>
-      <p class="note">画面上的车身、炮管、子弹和墙就是内核用来判定碰撞和命中的形状，没有另一套隐藏边界。电脑对手只会追着最近的敌人开火，不看墙，只用来凑人数。</p>
+      <p class="note">画面上的车身、炮管、子弹和墙就是内核用来判定碰撞和命中的形状，没有另一套隐藏边界。电脑对手是内置的基础脚本 bot（与训练环境里的是同一个）：沿最短路径追击最近的敌人，看得见就直射，躲直线飞来的子弹，不会打反弹。</p>
     </div>
   </aside>
 </div>

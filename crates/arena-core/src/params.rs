@@ -31,12 +31,13 @@ pub const ROT_PUSH_CAP: i32 = 36_700; // tank.rot_push_cap
 pub const SEP_CAP: i32 = 27_962; // tank.sep_cap
 pub const SEP_PASSES: i32 = 3; // tank.sep_passes
 
-// ---- bullet (R-FIRE-003, R-FIRE-004, R-BULLET-001, R-BULLET-002) ----
+// ---- bullet (R-FIRE-003, R-FIRE-004, R-FIRE-006, R-BULLET-001, R-BULLET-002) ----
 pub const BULLET_SPEED: i32 = 31_457; // bullet.speed
 pub const BULLET_RADIUS: i32 = 41_943; // bullet.radius
 pub const BULLET_LIFETIME: i32 = 600; // bullet.lifetime
 pub const BULLET_MAX_ALIVE: i32 = 5; // bullet.max_alive
 pub const MUZZLE_DISTANCE: i32 = 274_727; // bullet.muzzle_distance
+pub const ARM_CLEARANCE: i32 = 136_315; // bullet.arm_clearance
 
 // ---- round and modes (R-ROUND-*, R-MODE-*) ----
 pub const COUNTDOWN: i32 = 156; // round.countdown
@@ -53,7 +54,7 @@ pub const FFA_PLAYERS: i32 = 4; // ffa.players
 
 /// Every tagged parameter in declaration order; ranges contribute both ends. Feeds the
 /// rules hash (R-TICK-004).
-pub const RULE_PARAMS: [i64; 45] = [
+pub const RULE_PARAMS: [i64; 46] = [
     CELL as i64,
     TICK_HZ as i64,
     ANGLE_UNITS as i64,
@@ -85,6 +86,7 @@ pub const RULE_PARAMS: [i64; 45] = [
     BULLET_LIFETIME as i64,
     BULLET_MAX_ALIVE as i64,
     MUZZLE_DISTANCE as i64,
+    ARM_CLEARANCE as i64,
     COUNTDOWN as i64,
     END_DELAY as i64,
     ROUND_TIMEOUT as i64,
@@ -133,3 +135,12 @@ const _: () = {
     assert!(rest * rest >= 2 * rot * rot);
     assert!((rest - 1) * (rest - 1) < 2 * rot * rot);
 };
+
+// A tank cannot catch its own bullet the tick after protection ends (R-FIRE-006): the
+// clearance covers the largest center step plus the farthest shape point's sweep while
+// turning (TANK_REACH * TURN_RATE * 2 pi / ANGLE_UNITS, bounded above with pi < 22 / 7).
+const _: () = assert!(
+    (ARM_CLEARANCE as i64) * 7 * ANGLE_UNITS as i64
+        >= (MAX_TANK_STEP as i64) * 7 * ANGLE_UNITS as i64
+            + TANK_REACH as i64 * TURN_RATE as i64 * 44
+);

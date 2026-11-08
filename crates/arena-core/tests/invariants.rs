@@ -254,3 +254,74 @@ fn deathmatch_respawns_and_ends() {
 fn rules_hash_is_stable_within_a_build() {
     assert_eq!(arena_core::RULES_HASH, arena_core::hash::rules_hash());
 }
+
+/// R-FIRE-006: a tank that fires and keeps driving or turning never runs into its own
+/// bullet while the bullet flies straight away from it. (Kernel v1 failed this at any
+/// forward speed above about a fifth.)
+#[test]
+fn moving_after_firing_never_catches_the_bullet() {
+    let mut shots = 0;
+    for (mv, turn) in [
+        (1024, 0),
+        (768, 0),
+        (512, 0),
+        (256, 0),
+        (1024, 1024),
+        (1024, -400),
+        (0, 1024),
+    ] {
+        for seed in 0..150u64 {
+            let mut w = World::new(Config::duel(false), seed);
+            while w.phase() == arena_core::Phase::Countdown {
+                w.step(&[]);
+            }
+            let idle = Input::default();
+            w.step(&[
+                Input {
+                    mv,
+                    turn,
+                    fire: true,
+                },
+                idle,
+            ]);
+            if w.bullets().len() != 1 || !w.tanks()[0].alive {
+                continue;
+            }
+            let v0 = (w.bullets()[0].vx, w.bullets()[0].vy);
+            // How long the bullet flies straight on its own: replay on a copy where the
+            // shooter backs away. After it bounces, a hit on the shooter is a fair rebound.
+            let mut probe = w.clone();
+            let mut straight = 0;
+            for _ in 0..60 {
+                probe.step(&[
+                    Input {
+                        mv: -1024,
+                        turn: 0,
+                        fire: false,
+                    },
+                    idle,
+                ]);
+                match probe.bullets().first() {
+                    Some(b) if (b.vx, b.vy) == v0 => straight += 1,
+                    _ => break,
+                }
+            }
+            for _ in 0..straight {
+                w.step(&[
+                    Input {
+                        mv,
+                        turn,
+                        fire: false,
+                    },
+                    idle,
+                ]);
+                assert!(
+                    w.tanks()[0].alive,
+                    "seed {seed}: mv {mv} turn {turn} caught its own shot"
+                );
+            }
+            shots += 1;
+        }
+    }
+    assert!(shots > 500);
+}

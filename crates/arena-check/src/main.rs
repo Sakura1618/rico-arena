@@ -1,12 +1,18 @@
 //! Kernel verification tool.
 //!
 //! ```text
-//! arena-check hashes                       golden scenario hashes, one per line
+//! arena-check hashes                       golden scenario hashes, one per line: kernel
+//!                                          scenarios, then built-in bot games (bot-N)
 //! arena-check bench [--ticks N] [--min R] [--odds K]
 //!                                          single-thread 1v1 throughput, bots firing with odds
 //!                                          1/K per tick (0 = never); fails below R tick/s
 //! arena-check fuzz  [--ticks N] [--threads T] [--seed S]
 //!                                          invariant fuzzing; any violation fails
+//! arena-check batch [--mode M] [--envs E] [--threads T] [--steps S] [--bots] [--min R]
+//!                                          batched throughput: E worlds on T threads, one
+//!                                          decision per step, observations for every seat;
+//!                                          random external actions, or built-in bots with
+//!                                          --bots; fails below R play tick/s
 //! ```
 //! Build the fuzzer with `--profile fuzz` so integer overflow is caught as a failure.
 
@@ -41,13 +47,24 @@ fn main() -> ExitCode {
             arg(&args, "--min"),
             arg(&args, "--odds").unwrap_or(16) as u32,
         ),
+        Some("batch") => batch(
+            args.iter()
+                .position(|a| a == "--mode")
+                .and_then(|i| args.get(i + 1))
+                .map_or("duel", String::as_str),
+            arg(&args, "--envs").unwrap_or(4096) as usize,
+            arg(&args, "--threads").unwrap_or(0) as usize,
+            arg(&args, "--steps").unwrap_or(2000),
+            args.iter().any(|a| a == "--bots"),
+            arg(&args, "--min"),
+        ),
         Some("fuzz") => fuzz(
             arg(&args, "--ticks").unwrap_or(100_000_000),
             arg(&args, "--threads").map(|t| t as usize),
             arg(&args, "--seed").unwrap_or(1),
         ),
         _ => {
-            eprintln!("usage: arena-check hashes | bench [--ticks N] [--min R] [--odds K] | fuzz [--ticks N] [--threads T] [--seed S]");
+            eprintln!("usage: arena-check hashes | bench [--ticks N] [--min R] [--odds K] | fuzz [--ticks N] [--threads T] [--seed S] | batch [--mode duel|ffa|teams|dm] [--envs E] [--threads T] [--steps S] [--bots] [--min R]");
             ExitCode::from(2)
         }
     }
@@ -56,6 +73,9 @@ fn main() -> ExitCode {
 fn hashes() -> ExitCode {
     for i in 0..GOLDEN.len() {
         println!("{i} {:016x}", golden_hash(i));
+    }
+    for i in 0..arena_ai::scenario::BOT_GOLDEN.len() {
+        println!("bot-{i} {:016x}", arena_ai::scenario::bot_golden_hash(i));
     }
     ExitCode::SUCCESS
 }
@@ -89,6 +109,76 @@ fn bench(ticks: u64, min: Option<u64>, odds: u32) -> ExitCode {
     match min {
         Some(m) if rate < m as f64 => {
             eprintln!("bench: below the {m} tick/s floor");
+            ExitCode::FAILURE
+        }
+        _ => ExitCode::SUCCESS,
+    }
+}
+
+fn batch(
+    mode: &str,
+    envs: usize,
+    threads: usize,
+    steps: u64,
+    bots: bool,
+    min: Option<u64>,
+) -> ExitCode {
+    use arena_batch::{BatchEnv, ACTION_DIM, CONTROL_BOT, CONTROL_EXTERNAL, INFO_DIM};
+    let config = match mode {
+        "duel" => Config::duel(false),
+        "ffa" => Config::free_for_all(false),
+        "teams" => Config::teams(false),
+        "dm" => Config::deathmatch(4, false),
+        _ => {
+            eprintln!("batch: unknown mode {mode}");
+            return ExitCode::from(2);
+        }
+    };
+    let mut env = BatchEnv::new(config, envs, 1, threads);
+    let agents = env.agents();
+    let control = vec![if bots { CONTROL_BOT } else { CONTROL_EXTERNAL }; agents];
+    let mut actions = vec![0i16; agents * ACTION_DIM];
+    let mut obs = vec![0f32; agents * arena_batch::OBS_DIM];
+    let (mut rew, mut done) = (vec![0f32; agents], vec![0f32; agents]);
+    let mut info = vec![0i32; envs * INFO_DIM];
+    // Random external play: each seat keeps a random action for a few decisions and fires
+    // with odds 1/8 per decision, like an untrained policy.
+    let mut rng = arena_core::Rng::new(5);
+    let mut randomize = |actions: &mut [i16]| {
+        for a in actions.as_chunks_mut::<ACTION_DIM>().0 {
+            if rng.below(6) == 0 {
+                a[0] = [-1024, 0, 1024, 1024][rng.below(4) as usize];
+                a[1] = [-1024, -384, 0, 384, 1024][rng.below(5) as usize];
+            }
+            a[2] = (rng.below(8) == 0) as i16;
+        }
+    };
+    // Warm-up, then measure.
+    for _ in 0..50 {
+        randomize(&mut actions);
+        env.step(&actions, &control, &mut obs, &mut rew, &mut done, &mut info);
+    }
+    let before = env.stats();
+    let start = Instant::now();
+    for _ in 0..steps {
+        randomize(&mut actions);
+        env.step(&actions, &control, &mut obs, &mut rew, &mut done, &mut info);
+    }
+    let secs = start.elapsed().as_secs_f64();
+    let after = env.stats();
+    let play = after.play_ticks - before.play_ticks;
+    let rate = play as f64 / secs;
+    println!(
+        "batch: {mode}, {envs} envs on {} threads, {}, {steps} decisions: {play} play ticks in {secs:.2} s = {rate:.0} tick/s, {:.0} agent-decisions/s, {} rounds ({} countdown ticks skipped, not counted)",
+        env.threads(),
+        if bots { "built-in bots" } else { "random external actions" },
+        (steps * agents as u64) as f64 / secs,
+        after.rounds - before.rounds,
+        after.countdown_ticks - before.countdown_ticks,
+    );
+    match min {
+        Some(m) if rate < m as f64 => {
+            eprintln!("batch: below the {m} tick/s floor");
             ExitCode::FAILURE
         }
         _ => ExitCode::SUCCESS,

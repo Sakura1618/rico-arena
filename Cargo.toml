@@ -1,6 +1,14 @@
 [workspace]
 resolver = "2"
-members = ["crates/arena-core", "crates/arena-check", "crates/arena-wasm"]
+members = [
+    "crates/arena-core",
+    "crates/arena-ai",
+    "crates/arena-batch",
+    "crates/arena-check",
+    "crates/arena-wasm",
+]
+
+exclude = ["python", "spikes"]
 
 [workspace.package]
 version = "0.0.0"

@@ -19,7 +19,7 @@ pub use rng::{round_seed, Rng};
 pub use world::{Bullet, Config, Events, Input, Mode, Outcome, Phase, Tank, World};
 
 /// Bumped whenever a change can alter a simulation result.
-pub const KERNEL_VERSION: u32 = 1;
+pub const KERNEL_VERSION: u32 = 2;
 
 /// Hash of the kernel version, every kernel parameter and the sine table (R-TICK-004).
 pub const RULES_HASH: u64 = hash::rules_hash();

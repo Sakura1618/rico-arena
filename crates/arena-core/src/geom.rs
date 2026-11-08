@@ -569,13 +569,18 @@ fn dist2_rect(px: i64, py: i64, r: &(i64, i64, i64, i64)) -> i64 {
 
 /// Whether a bullet circle at (px, py) overlaps the tank shape.
 pub fn circle_hits_tank(px: i32, py: i32, tx: i32, ty: i32, angle: u16) -> bool {
-    let reach = (TANK_REACH + BULLET_RADIUS) as i64;
+    circle_near_tank(px, py, tx, ty, angle, BULLET_RADIUS)
+}
+
+/// Whether the point (px, py) lies closer than `radius` to the tank shape.
+pub fn circle_near_tank(px: i32, py: i32, tx: i32, ty: i32, angle: u16, radius: i32) -> bool {
+    let reach = (TANK_REACH + radius) as i64;
     let (px, py, tx, ty) = (px as i64, py as i64, tx as i64, ty as i64);
     if (px - tx).abs() >= reach || (py - ty).abs() >= reach {
         return false;
     }
     let (lx, ly) = to_local(px, py, tx, ty, cos(angle) as i64, sin(angle) as i64);
-    let r2 = (BULLET_RADIUS as i64) * (BULLET_RADIUS as i64);
+    let r2 = (radius as i64) * (radius as i64);
     RECTS.iter().any(|r| dist2_rect(lx, ly, r) < r2)
 }
 

@@ -2,13 +2,17 @@
 
 规则确定、可复现的坦克 AI 竞技平台：强化学习与脚本 bot 同台对战，内核用 Rust 编写，同一份代码运行在训练、联赛和浏览器里。
 
-当前阶段：M2 确定性内核已完成，等待 G2 试玩确认手感和规则。计划书见 [Claude Docs](https://claude.ai/artifact/Sh8PLHohq2xdQ9ZBCxyPmN)。
+当前阶段：M3 高速推演与 RL。规则书 v1 第 3 次修订、内核 `KERNEL_VERSION` 2。计划书见 [Claude Docs](https://claude.ai/artifact/Sh8PLHohq2xdQ9ZBCxyPmN)。
 
 | 路径 | 内容 |
 | --- | --- |
 | `crates/arena-core` | 确定性内核：规则、几何、地图生成、随机数、状态哈希，纯整数，`no_std` |
+| `crates/arena-ai` | 寻路、视线、内置基础 bot、强化学习观测编码，纯整数，`no_std` |
+| `crates/arena-batch` | 批量环境：多线程并行推进大量对局，观测直接写入调用方缓冲区 |
 | `crates/arena-check` | 模糊测试、性能基准、黄金哈希 |
 | `crates/arena-wasm` | 浏览器绑定，供调试页和跨目标哈希比对使用 |
+| `python/` | Python 包 `rico_arena`：批量环境绑定、Gymnasium 和 PettingZoo 接口、PPO 训练与评测 |
+| `docs/ai/` | AI 接口文档，如观测格式 |
 | `web/debug/` | 试玩调试页的源码 |
 | `docs/rulebook/` | 规则书、参数表、与参考项目的差异清单 |
 | `calibration/` | 黑盒校准数据和测量脚本，只存数值 |
@@ -48,4 +52,34 @@ cargo run --profile fuzz -p arena-check -- fuzz --ticks 1e9
 
 ```bash
 node scripts/build-debug-page.mjs
+```
+
+批量环境吞吐（全部核心，每个座位每次决策都算观测，随机动作；`--bots` 改由内置 bot 驾驶）：
+
+```bash
+cargo run --release -p arena-check -- batch --envs 4096 --steps 2000
+```
+
+## Python 与训练
+
+训练环境在 WSL2（Ubuntu 24.04，`~/rico-venv`，PyTorch + CUDA）。Python 包是一个独立的 Cargo 工作区，用 maturin 构建；把目标目录放在 Linux 文件系统里会快很多：
+
+```bash
+cd python && CARGO_TARGET_DIR=~/rico-target/py maturin develop --release
+```
+
+```bash
+cd python && python -m pytest -q tests
+```
+
+PPO 自博弈训练，产出在 `--run` 目录（`log.jsonl`、`best.pt`、`latest.pt`）：
+
+```bash
+cd python && python -m rico_arena.train.ppo --run ~/rico-runs/duel --minutes 45 --epochs 3 --minibatches 8 --lr 6e-4
+```
+
+对内置基础 bot 评测：种子成对、交换座位，分对称和随机地图、采样和取最大概率四种口径：
+
+```bash
+cd python && python -m rico_arena.train.evaluate ~/rico-runs/duel/best.pt --rounds 10000
 ```

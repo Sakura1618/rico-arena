@@ -10,6 +10,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 arena-core = { path = "../arena-core" }
+arena-ai = { path = "../arena-ai" }
 
 # Exported symbols need #[no_mangle], which the unsafe_code lint covers. The workspace
 # forbids unsafe code; here it is denied and allowed only on the export functions.

@@ -352,9 +352,11 @@ impl World {
         for k in 0..self.nb {
             let b = self.bullets[k];
             if !b.armed {
+                // Armed once clear of the shooter by more than it can move in a tick.
                 let o = self.tanks[b.owner as usize];
-                let overlaps = o.alive && geom::circle_hits_tank(b.x, b.y, o.x, o.y, o.angle);
-                self.bullets[k].armed = !overlaps;
+                let reach = BULLET_RADIUS + ARM_CLEARANCE;
+                let near = o.alive && geom::circle_near_tank(b.x, b.y, o.x, o.y, o.angle, reach);
+                self.bullets[k].armed = !near;
             }
         }
         self.events.destroyed = destroyed;

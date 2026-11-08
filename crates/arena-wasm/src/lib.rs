@@ -15,6 +15,9 @@
 //! ```
 //! Fixed-size buffers and no pointers from JS: the page never writes into memory.
 
+use arena_ai::bot::BasicBot;
+use arena_ai::nav::NavCache;
+use arena_ai::scenario::bot_seed;
 use arena_core::scenario::{golden_hash, GOLDEN};
 use arena_core::world::{MAX_BULLETS, MAX_TANKS};
 use arena_core::{Config, Input, Mode, World, KERNEL_VERSION, RULES_HASH};
@@ -60,6 +63,8 @@ pub extern "C" fn arena_new(mode: u32, players: u32, symmetric: u32, seed: u64) 
         return 1;
     }
     WORLD.with(|w| *w.borrow_mut() = Some(World::new(config, seed)));
+    NAV.with(|n| n.borrow_mut().invalidate());
+    BOTS.with(|b| *b.borrow_mut() = core::array::from_fn(|s| BasicBot::new(bot_seed(seed, s))));
     INPUTS.with(|i| *i.borrow_mut() = [Input::default(); MAX_TANKS]);
     0
 }
@@ -218,4 +223,41 @@ pub extern "C" fn arena_param(id: u32) -> i32 {
 #[no_mangle]
 pub extern "C" fn arena_round_seed(match_seed: u64, round: u32) -> u64 {
     arena_core::round_seed(match_seed, round)
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "C" fn arena_bot_golden_count() -> u32 {
+    arena_ai::scenario::BOT_GOLDEN.len() as u32
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "C" fn arena_bot_golden(index: u32) -> u64 {
+    arena_ai::scenario::bot_golden_hash(index as usize)
+}
+
+thread_local! {
+    static NAV: RefCell<NavCache> = RefCell::new(NavCache::default());
+    static BOTS: RefCell<[BasicBot; MAX_TANKS]> = RefCell::new(core::array::from_fn(|_| BasicBot::new(0)));
+}
+
+/// Lets the built-in bot decide for `seat` and sets that seat's input. Safe to call on
+/// every tick: the bot decides only where the batch environment lets it
+/// ([`arena_ai::bot::decides_now`]: decision ticks after the countdown), and otherwise the
+/// seat's input holds. A fire request lasts one tick like any other.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "C" fn arena_bot(seat: u32) {
+    let seat = seat as usize;
+    WORLD.with(|w| {
+        let w = w.borrow();
+        let Some(world) = w.as_ref() else { return };
+        if seat >= world.players() || !arena_ai::bot::decides_now(world) {
+            return;
+        }
+        let input = NAV
+            .with(|n| BOTS.with(|b| b.borrow_mut()[seat].decide(world, &mut n.borrow_mut(), seat)));
+        INPUTS.with(|i| i.borrow_mut()[seat] = input);
+    });
 }

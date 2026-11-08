@@ -40,6 +40,7 @@
     { "id": "bullet.lifetime", "value": 10.0, "unit": "s", "source": "实测", "calibration": "bullet.lifetime", "kernel": { "value": 600, "unit": "tick" } },
     { "id": "bullet.max_alive", "value": 5, "unit": "count", "source": "实测", "calibration": "bullet.max_alive", "kernel": { "value": 5, "unit": "count" } },
     { "id": "bullet.muzzle_distance", "value": 0.262, "unit": "cell", "source": "实测", "calibration": "bullet.muzzle_distance", "kernel": { "value": 274727, "unit": "u" } },
+    { "id": "bullet.arm_clearance", "value": 0.13, "unit": "cell", "source": "自定", "note": "不小于坦克单 tick 最大位移 0.103 格加转向时车身最远点扫过的 0.023 格，前进中开火不会追上自己的子弹", "kernel": { "value": 136315, "unit": "u" } },
 
     { "id": "round.countdown", "value": 2.6, "unit": "s", "source": "实测", "calibration": "round.countdown", "kernel": { "value": 156, "unit": "tick" } },
     { "id": "round.end_delay", "value": 4.0, "unit": "s", "source": "实测", "calibration": "round.end_delay", "kernel": { "value": 240, "unit": "tick" } },
