@@ -1,0 +1,12 @@
+[package]
+name = "basic-bot"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Baseline bot v1 in Rust: path chase, direct aim, straight-line dodge."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rico-bot = { path = "../rico-bot" }

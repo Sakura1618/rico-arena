@@ -325,3 +325,36 @@ fn moving_after_firing_never_catches_the_bullet() {
     }
     assert!(shots > 500);
 }
+
+#[test]
+fn kill_events_name_shooters_and_rebounds() {
+    // Statistics events: every destroyed tank names at least one shooter, nobody else is
+    // named, and rebound hits are a subset of the destroyed. Both kinds of kill occur.
+    let (mut kills, mut own, mut rebound) = (0, 0, 0);
+    for config in all_configs() {
+        for seed in 0..40u64 {
+            let mut w = World::new(config, round_seed(seed, 7));
+            let mut policy = RandomPolicy::new(mix(seed ^ 0x5EED));
+            while !w.is_over() {
+                w.step(&policy.inputs(w.players()));
+                let e = w.events();
+                for v in 0..MAX_TANKS {
+                    let destroyed = e.destroyed & (1 << v) != 0;
+                    assert_eq!(
+                        destroyed,
+                        e.killers[v] != 0,
+                        "{config:?} seed {seed} seat {v}"
+                    );
+                    kills += destroyed as u32;
+                    own += (e.killers[v] & (1 << v) != 0) as u32;
+                }
+                assert_eq!(e.bounce_hits & !e.destroyed, 0);
+                rebound += e.bounce_hits.count_ones();
+            }
+        }
+    }
+    assert!(
+        kills > 500 && own > 20 && rebound > 50,
+        "{kills} {own} {rebound}"
+    );
+}

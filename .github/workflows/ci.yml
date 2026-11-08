@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, "staging/**"]
   pull_request:
 
 jobs:
@@ -38,11 +38,36 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - name: Install pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
+      - name: Generated protocol bindings are up to date
+        run: node scripts/gen-protocol.mjs --check
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Rust bot SDK and baseline bot (wasm32)
+        run: |
+          cargo fmt --manifest-path sdk/rust/Cargo.toml --all --check
+          cargo clippy --manifest-path sdk/rust/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
+          cargo build --manifest-path sdk/rust/Cargo.toml --release --target wasm32-unknown-unknown
       - run: cargo test --workspace
+
+  league:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Build the league tool and the Rust baseline bot
+        run: |
+          cargo build --release -q -p arena-league
+          cargo build --manifest-path sdk/rust/Cargo.toml --release -q --target wasm32-unknown-unknown
+      - name: Smoke season, then re-simulate every replay
+        run: |
+          ./target/release/arena-league run seasons/smoke-rust.json --out "$RUNNER_TEMP/smoke-rust"
+          ./target/release/arena-league verify "$RUNNER_TEMP/smoke-rust"
 
   kernel:
     runs-on: ubuntu-latest

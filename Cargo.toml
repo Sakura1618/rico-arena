@@ -3,6 +3,10 @@ resolver = "2"
 members = [
     "crates/arena-core",
     "crates/arena-ai",
+    "crates/arena-proto",
+    "crates/arena-botrt",
+    "crates/arena-replay",
+    "crates/arena-league",
     "crates/arena-batch",
     "crates/arena-check",
     "crates/arena-wasm",

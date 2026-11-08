@@ -1,0 +1,9 @@
+{
+  "name": "smoke-rust",
+  "seed": 1,
+  "bots": [
+    { "id": "builtin", "runtime": "builtin" },
+    { "id": "rust-basic", "runtime": "wasm", "path": "../sdk/rust/target/wasm32-unknown-unknown/release/basic_bot.wasm" }
+  ],
+  "duel": { "games": 400, "symmetric": true }
+}

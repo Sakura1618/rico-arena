@@ -144,6 +144,9 @@ pub struct Bullet {
     pub owner: u8,
     /// False while the bullet still overlaps its shooter (R-FIRE-006).
     pub armed: bool,
+    /// Whether it has reflected off a wall. Statistics only: no rule reads it, and it is
+    /// not part of the state hash.
+    pub bounced: bool,
 }
 
 /// What happened during the last tick. Derived data: not part of the state hash.
@@ -155,6 +158,12 @@ pub struct Events {
     pub fired: u8,
     /// Seats that respawned this tick.
     pub respawned: u8,
+    /// Bit `k` of `killers[v]`: a bullet of seat `k` destroyed seat `v` this tick (`k == v`
+    /// is a tank hit by its own bullet).
+    pub killers: [u8; MAX_TANKS],
+    /// Seats destroyed this tick by a bullet that had reflected off a wall (by the end of
+    /// the tick that hit).
+    pub bounce_hits: u8,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -311,6 +320,7 @@ impl World {
             let mut b = self.bullets[k];
             let mut v = (b.vx, b.vy);
             let path = geom::trace(&self.map, &mut b.x, &mut b.y, b.vx, b.vy, &mut v);
+            b.bounced |= v != (b.vx, b.vy);
             b.vx = v.0;
             b.vy = v.1;
             b.life -= 1;
@@ -318,6 +328,9 @@ impl World {
             let hit = self.first_hit(&path, skip);
             if hit != 0 {
                 destroyed |= hit;
+                if b.bounced {
+                    self.events.bounce_hits |= hit;
+                }
                 for (v, killer) in killers.iter_mut().enumerate() {
                     if hit & (1 << v) != 0 {
                         *killer |= 1 << b.owner;
@@ -360,6 +373,7 @@ impl World {
             }
         }
         self.events.destroyed = destroyed;
+        self.events.killers = killers;
 
         // 8. Scores, respawns, round state.
         if self.config.mode == Mode::Deathmatch {
@@ -457,10 +471,15 @@ impl World {
         let mx = (MUZZLE_DISTANCE as i64 * c / geom::ONE) as i32;
         let my = (MUZZLE_DISTANCE as i64 * s / geom::ONE) as i32;
         let (mut x, mut y) = (t.x, t.y);
+        let v0 = v;
         let path = geom::trace(&self.map, &mut x, &mut y, mx, my, &mut v);
+        let bounced = v != v0;
         let hit = self.first_hit(&path, Some(i as u8));
         if hit != 0 {
             *destroyed |= hit;
+            if bounced {
+                self.events.bounce_hits |= hit;
+            }
             for (v, killer) in killers.iter_mut().enumerate() {
                 if hit & (1 << v) != 0 {
                     *killer |= 1 << i;
@@ -477,6 +496,7 @@ impl World {
             life: BULLET_LIFETIME as u16,
             owner: i as u8,
             armed: false,
+            bounced,
         };
         self.nb += 1;
         self.next_id += 1;
@@ -926,6 +946,7 @@ mod tests {
             life: BULLET_LIFETIME as u16,
             owner: 0,
             armed: true,
+            bounced: false,
         };
         w.nb = 1;
         w.next_id = 1;

@@ -145,6 +145,12 @@ pub fn permute(w: &World, perm: &[usize; MAX_TANKS]) -> World {
         destroyed: permute_mask(e.destroyed, perm),
         fired: permute_mask(e.fired, perm),
         respawned: permute_mask(e.respawned, perm),
+        killers: core::array::from_fn(|p| {
+            perm.iter()
+                .position(|&q| q == p)
+                .map_or(0, |v| permute_mask(e.killers[v], perm))
+        }),
+        bounce_hits: permute_mask(e.bounce_hits, perm),
     };
     m
 }
@@ -167,7 +173,7 @@ pub fn normalized(w: &World) -> World {
     for b in m.bullets.iter_mut().take(m.nb) {
         b.id = 0;
     }
-    let key = |b: &Bullet| (b.x, b.y, b.vx, b.vy, b.life, b.owner, b.armed);
+    let key = |b: &Bullet| (b.x, b.y, b.vx, b.vy, b.life, b.owner, b.armed, b.bounced);
     m.bullets[..w.nb].sort_unstable_by_key(key);
     m
 }

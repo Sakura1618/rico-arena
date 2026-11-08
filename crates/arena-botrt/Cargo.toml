@@ -1,0 +1,16 @@
+[package]
+name = "arena-botrt"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Bot runtimes: the built-in bot, WebAssembly with fuel, Node workers with gas, Python subprocesses."
+
+[dependencies]
+arena-core = { path = "../arena-core" }
+arena-ai = { path = "../arena-ai" }
+arena-proto = { path = "../arena-proto" }
+# Pinned: fuel accounting may change between releases, and the season manifest records it.
+wasmtime = { version = "=50.0.1", default-features = false, features = ["cranelift", "runtime", "std", "wat"] }
+
+[lints]
+workspace = true

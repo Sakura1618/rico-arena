@@ -1,0 +1,20 @@
+# The Rust bot SDK and the Rust baseline bot. Bots are built for WebAssembly:
+#   cargo build --release --target wasm32-unknown-unknown --manifest-path sdk/rust/Cargo.toml
+# A separate workspace: bot crates are no_std cdylibs that make sense only on wasm32.
+[workspace]
+resolver = "2"
+members = ["rico-bot", "basic-bot"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = "fat"
+panic = "abort"
+
+[profile.dev]
+panic = "abort"

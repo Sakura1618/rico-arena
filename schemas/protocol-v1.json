@@ -1,0 +1,94 @@
+{
+  "$comment": "Bot protocol v1, the single source for every SDK and the host. Messages are little-endian fixed-size records with natural alignment; padding is spelled out as fields named _pad*. Regenerate with `node scripts/gen-protocol.mjs` after any change, and bump api_version when a layout or meaning changes.",
+  "api_version": 1,
+  "enums": {
+    "Mode": { "DUEL": 0, "FREE_FOR_ALL": 1, "TEAMS": 2, "DEATHMATCH": 3 },
+    "Phase": { "COUNTDOWN": 0, "PLAYING": 1, "END_DELAY": 2, "OVERTIME": 3, "OVER": 4 },
+    "FrameKind": { "START": 1, "STATE": 2, "ACTION": 3, "END": 4, "LOG": 5 }
+  },
+  "limits": {
+    "MAX_TANKS": 4,
+    "MAX_BULLETS": 20,
+    "MAX_COLS": 16,
+    "MAX_ROWS": 16,
+    "LOG_MAX": 256
+  },
+  "structs": [
+    {
+      "name": "Start",
+      "doc": "Sent once before the first decision of a game (one round, R-ROUND-009).",
+      "fields": [
+        ["api_version", "u32", "Protocol version, equal to API_VERSION."],
+        ["kernel_version", "u32", "KERNEL_VERSION of the simulating kernel."],
+        ["rules_hash", "u64", "Hash of every rule parameter (R-TICK-004)."],
+        ["seed", "u64", "This bot's own random seed for the game; the same seed replays the same game."],
+        ["mode", "u8", "Mode enum."],
+        ["players", "u8", "Seats in play."],
+        ["seat", "u8", "This bot's seat."],
+        ["side", "u8", "This bot's side: its seat, or its team (0 or 1) in teams mode."],
+        ["cols", "i32", "Map width in cells."],
+        ["rows", "i32", "Map height in cells."],
+        ["active", "u32[16]", "Bit c of active[r]: cell (c, r) belongs to the arena."],
+        ["hwall", "u32[17]", "Bit c of hwall[r]: wall on horizontal grid line r spanning column c."],
+        ["vwall", "u32[16]", "Bit c of vwall[r]: wall on vertical grid line c spanning row r."],
+        ["decide_budget_us", "u32", "Nominal compute budget of one decision, in microseconds of the reference machine."],
+        ["start_budget_us", "u32", "Nominal compute budget of this start message."]
+      ]
+    },
+    {
+      "name": "Tank",
+      "doc": "One seat's tank. Positions in kernel units (CELL per cell), angle in ANGLE_UNITS per turn.",
+      "fields": [
+        ["x", "i32", ""],
+        ["y", "i32", ""],
+        ["score", "i32", "Points this game."],
+        ["angle", "u16", "Heading; 0 points along +x, positive turns toward +y."],
+        ["respawn", "u16", "Deathmatch: ticks until respawn, 0 when alive or not respawning."],
+        ["alive", "u8", "1 when alive."],
+        ["side", "u8", "Seat, or team in teams mode."],
+        ["_pad0", "u16", ""]
+      ]
+    },
+    {
+      "name": "Bullet",
+      "doc": "One bullet in flight. Velocity in kernel units per tick.",
+      "fields": [
+        ["id", "u32", "Stable id while the bullet lives."],
+        ["x", "i32", ""],
+        ["y", "i32", ""],
+        ["vx", "i32", ""],
+        ["vy", "i32", ""],
+        ["life", "u16", "Ticks left before it vanishes."],
+        ["owner", "u8", "Seat that fired it."],
+        ["armed", "u8", "1 once it can hit its own shooter (R-FIRE-006)."]
+      ]
+    },
+    {
+      "name": "State",
+      "doc": "Sent before every decision: the full visible state (R-AI-003).",
+      "fields": [
+        ["tick", "u32", "World tick of the game."],
+        ["play_ticks", "u32", "Ticks of play so far, countdown excluded."],
+        ["overtime_ticks", "u32", "Deathmatch overtime ticks so far."],
+        ["timer", "u32", "Ticks left in the current countdown or end delay."],
+        ["phase", "u8", "Phase enum."],
+        ["players", "u8", "Tanks in use in tanks[]."],
+        ["bullet_count", "u8", "Bullets in use in bullets[]."],
+        ["skipped", "u8", "1 when the previous decision ran out of budget and was skipped."],
+        ["tanks", "Tank[4]", "By seat."],
+        ["bullets", "Bullet[20]", "In kernel order."]
+      ]
+    },
+    {
+      "name": "Action",
+      "doc": "A decision. move and turn in -1024..=1024 (INPUT_LEVELS); fire and special count when nonzero.",
+      "fields": [
+        ["move", "i16", "Forward when positive."],
+        ["turn", "i16", "Toward +angle when positive."],
+        ["fire", "u8", ""],
+        ["special", "u8", "Reserved for weapons; ignored by kernel v2."],
+        ["_pad0", "u16", ""]
+      ]
+    }
+  ]
+}
