@@ -2,17 +2,25 @@
 
 规则确定、可复现的坦克 AI 竞技平台：强化学习与脚本 bot 同台对战，内核用 Rust 编写，同一份代码运行在训练、联赛和浏览器里。
 
-当前阶段：M3 高速推演与 RL。规则书 v1 第 3 次修订、内核 `KERNEL_VERSION` 2。计划书见 [Claude Docs](https://claude.ai/artifact/Sh8PLHohq2xdQ9ZBCxyPmN)。
+当前阶段：M4 竞技评测（M3 高速推演与 RL 收尾中）。规则书 v1 第 3 次修订、内核 `KERNEL_VERSION` 2。计划书见 [Claude Docs](https://claude.ai/artifact/Sh8PLHohq2xdQ9ZBCxyPmN)。
 
 | 路径 | 内容 |
 | --- | --- |
 | `crates/arena-core` | 确定性内核：规则、几何、地图生成、随机数、状态哈希，纯整数，`no_std` |
 | `crates/arena-ai` | 寻路、视线、内置基础 bot、强化学习观测编码，纯整数，`no_std` |
 | `crates/arena-batch` | 批量环境：多线程并行推进大量对局，观测直接写入调用方缓冲区 |
+| `crates/arena-proto` | bot 协议 v1：由 `schemas/protocol-v1.json` 生成的定长消息 |
+| `crates/arena-botrt` | bot 运行时：内置 bot、WebAssembly（fuel 计量）、Node 工作进程（gas 计量）、Python 子进程 |
+| `crates/arena-replay` | 回放：种子、每次决策的量化动作、周期状态哈希，重算校验 |
+| `crates/arena-league` | 联赛：赛程、并行跑局、评分、赛季报告；命令行工具 `arena-league` |
 | `crates/arena-check` | 模糊测试、性能基准、黄金哈希 |
 | `crates/arena-wasm` | 浏览器绑定，供调试页和跨目标哈希比对使用 |
 | `python/` | Python 包 `rico_arena`：批量环境绑定、Gymnasium 和 PettingZoo 接口、PPO 训练与评测 |
-| `docs/ai/` | AI 接口文档，如观测格式 |
+| `schemas/` | 协议定义（唯一来源），`scripts/gen-protocol.mjs` 生成各语言代码 |
+| `sdk/` | Rust、C++、TypeScript、Python 的 bot SDK 和基线 bot，见 `docs/ai/bots.md` |
+| `runtime/js/` | JavaScript/TypeScript bot 的工作进程和 gas 插桩 |
+| `seasons/` | 赛季配置 |
+| `docs/ai/` | AI 接口文档：观测格式、编写和运行 bot |
 | `web/debug/` | 试玩调试页的源码 |
 | `docs/rulebook/` | 规则书、参数表、与参考项目的差异清单 |
 | `calibration/` | 黑盒校准数据和测量脚本，只存数值 |
@@ -58,6 +66,36 @@ node scripts/build-debug-page.mjs
 
 ```bash
 cargo run --release -p arena-check -- batch --envs 4096 --steps 2000
+```
+
+## 联赛
+
+协议生成文件是否最新：
+
+```bash
+node scripts/gen-protocol.mjs --check
+```
+
+构建基线 bot（C++ 需要 clang 和 lld），装好 JavaScript 运行时的依赖，然后跑一个赛季并重算全部回放。配置字段和输出见 `docs/ai/bots.md`：
+
+```bash
+cargo build --release --target wasm32-unknown-unknown --manifest-path sdk/rust/Cargo.toml
+```
+
+```bash
+sh sdk/cpp/build.sh sdk/cpp/bots/basic.cpp sdk/cpp/build/basic.wasm
+```
+
+```bash
+npm ci --prefix runtime/js
+```
+
+```bash
+cargo run --release -p arena-league -- run seasons/smoke.json --out runs/smoke
+```
+
+```bash
+cargo run --release -p arena-league -- verify runs/smoke
 ```
 
 ## Python 与训练

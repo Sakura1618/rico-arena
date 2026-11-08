@@ -34,6 +34,9 @@ pub struct BotSummary {
     /// Budget use per decision, as microseconds of the reference machine (None in-process).
     pub compute_us_mean: Option<f64>,
     pub compute_us_max: Option<f64>,
+    /// Real time per decision as the host saw it (IPC included): mean and slowest, µs.
+    pub wall_us_mean: f64,
+    pub wall_us_max: f64,
     pub skip_rate: f64,
 }
 
@@ -83,6 +86,7 @@ pub fn build(cfg: &SeasonConfig, games: &[GameRecord], seconds: f64, threads: us
     );
     let (mut used, mut used_max, mut decisions, mut skipped) =
         (vec![0u64; n], vec![0u64; n], vec![0u64; n], vec![0u64; n]);
+    let (mut wall, mut wall_max) = (vec![0u64; n], vec![0u64; n]);
     let mut total_decisions = 0u64;
 
     for g in games {
@@ -107,6 +111,8 @@ pub fn build(cfg: &SeasonConfig, games: &[GameRecord], seconds: f64, threads: us
             suicides[b] += (s.suicides > 0) as u64;
             used[b] += s.used_total;
             used_max[b] = used_max[b].max(s.used_max);
+            wall[b] += s.wall_us_total;
+            wall_max[b] = wall_max[b].max(s.wall_us_max);
             decisions[b] += s.decisions as u64;
             skipped[b] += s.skipped as u64;
             total_decisions += s.decisions as u64;
@@ -149,6 +155,8 @@ pub fn build(cfg: &SeasonConfig, games: &[GameRecord], seconds: f64, threads: us
             b.compute_us_max = Some(used_max[i] as f64 / u);
         }
         b.skip_rate = skipped[i] as f64 / decisions[i].max(1) as f64;
+        b.wall_us_mean = wall[i] as f64 / decisions[i].max(1) as f64;
+        b.wall_us_max = wall_max[i] as f64;
     }
     for (a, row) in h2h.iter_mut().enumerate() {
         for (b, cell) in row.iter_mut().enumerate() {
@@ -271,19 +279,19 @@ pub fn markdown(r: &Report) -> String {
     }
     let _ = writeln!(
         o,
-        "\n## 每局指标\n\n全部模式合计。算力按参考机微秒折算，进程内的内置 bot 不计。\n"
+        "\n## 每局指标\n\n全部模式合计。算力是运行时自己的计量（fuel、gas 或 Python 自测时间）按参考机微秒折算，进程内的内置 bot 不计；实耗是宿主看到的每次决策真实耗时，含进程间通信。\n"
     );
-    let _ = writeln!(o, "| bot | 存活（秒/局） | 开火（发/局） | 命中率 | 反弹击杀占比 | 自杀率 | 算力均值（µs） | 算力峰值（µs） | 跳拍率 | 判负 |");
+    let _ = writeln!(o, "| bot | 存活（秒/局） | 开火（发/局） | 命中率 | 反弹击杀占比 | 自杀率 | 算力均值（µs） | 算力峰值（µs） | 实耗均值（µs） | 实耗峰值（µs） | 跳拍率 | 判负 |");
     let _ = writeln!(
         o,
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
     );
     for &i in &order {
         let b = &r.bots[i];
         let us = |v: Option<f64>| v.map_or("—".into(), |x| format!("{x:.1}"));
         let _ = writeln!(
             o,
-            "| {} | {:.1} | {:.1} | {} | {} | {} | {} | {} | {} | {} |",
+            "| {} | {:.1} | {:.1} | {} | {} | {} | {} | {} | {:.1} | {:.0} | {} | {} |",
             b.id,
             b.survival_s,
             b.shots_per_game,
@@ -292,6 +300,8 @@ pub fn markdown(r: &Report) -> String {
             pct(b.suicide_rate),
             us(b.compute_us_mean),
             us(b.compute_us_max),
+            b.wall_us_mean,
+            b.wall_us_max,
             pct(b.skip_rate),
             b.faults
         );

@@ -38,6 +38,10 @@ pub struct SeatStats {
     pub used_total: u64,
     pub used_max: u64,
     pub start_used: u64,
+    /// Wall time of the host's calls into the bot, IPC included (microseconds): total over
+    /// decisions and the slowest decision. Reporting only; never affects the game.
+    pub wall_us_total: u64,
+    pub wall_us_max: u64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -118,7 +122,12 @@ pub fn play(
                 state.skipped = skipped[seat] as u8;
                 let s = &mut stats[seat];
                 s.decisions += 1;
-                match bot.decide(&world, &state) {
+                let asked = std::time::Instant::now();
+                let answer = bot.decide(&world, &state);
+                let wall = asked.elapsed().as_micros() as u64;
+                s.wall_us_total += wall;
+                s.wall_us_max = s.wall_us_max.max(wall);
+                match answer {
                     Ok(d) => {
                         s.used_total += d.used;
                         s.used_max = s.used_max.max(d.used);

@@ -1,0 +1,12 @@
+{
+  "name": "m4-stress",
+  "seed": 20261109,
+  "bots": [
+    { "id": "rust-busy", "runtime": "wasm", "path": "../sdk/rust/target/wasm32-unknown-unknown/release/busy_bot.wasm" },
+    { "id": "cpp-busy", "runtime": "wasm", "path": "../sdk/cpp/build/busy.wasm" },
+    { "id": "ts-busy", "runtime": "js", "path": "../sdk/ts/bots/busy.ts" },
+    { "id": "py-busy", "runtime": "python", "path": "../sdk/python/bots/busy.py" }
+  ],
+  "duel": { "games": 13600, "symmetric": true },
+  "ffa": { "games": 850 }
+}

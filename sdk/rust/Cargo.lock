@@ -25,6 +25,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "busy-bot"
+version = "0.1.0"
+dependencies = [
+ "rico-bot",
+]
+
+[[package]]
 name = "rico-bot"
 version = "0.1.0"
 dependencies = [

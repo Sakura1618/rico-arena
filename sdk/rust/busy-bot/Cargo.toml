@@ -1,0 +1,12 @@
+[package]
+name = "busy-bot"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Stress bot: plays simply and spends about 90% of its decision budget every decision."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rico-bot = { path = "../rico-bot" }

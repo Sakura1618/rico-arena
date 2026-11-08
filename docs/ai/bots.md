@@ -1,0 +1,96 @@
+# 编写和运行 bot
+
+脚本 bot 可以用 Rust、C++、TypeScript/JavaScript、Python 编写，在联赛里和内置 bot、强化学习策略同台对战。协议版本 `API_VERSION` 1，协议定义只有一份：`schemas/protocol-v1.json`，各语言的读写代码和常量由 `node scripts/gen-protocol.mjs` 生成，CI 检查生成文件是否过期。
+
+## 一局怎么进行
+
+联赛里一局就是一个回合（R-ROUND-009）。开局时 bot 收到一条 `Start`：模式、人数、自己的座位和阵营、整张地图（每格是否属于场地、横墙、竖墙三组位图）、本局随机种子、预算。倒计时结束后，每 2 tick（30 Hz）决策一次：bot 收到 `State`，返回 `Action`。
+
+| 消息 | 内容 |
+| --- | --- |
+| `Start` | `api_version`、`kernel_version`、`rules_hash`、`seed`、`mode`、`players`、`seat`、`side`、`cols`、`rows`、`active[16]`、`hwall[17]`、`vwall[16]`、`decide_budget_us`、`start_budget_us` |
+| `State` | `tick`、`play_ticks`、`overtime_ticks`、`timer`、`phase`、`players`、`bullet_count`、`skipped`、`tanks[4]`（位置、朝向、存活、阵营、得分、重生倒计时）、`bullets[20]`（位置、速度、剩余寿命、发射者、是否解除出膛保护） |
+| `Action` | `move`、`turn`：-1024 到 1024 的整数；`fire`；`special`（武器预留，现在不起作用） |
+
+长度单位是内核单位，1 格 = `CELL` = 1048576；角度一圈 65536，0 指向 +x，正方向转向 +y；速度是每 tick 的位移。观测只含真人在屏幕上能看到的信息（R-AI-003）。开火请求只在决策的第一个 tick 生效。
+
+## 公平规则
+
+- **预算**：每次决策有算力预算，开局另有一份。用完就跳拍：本次决策作废，沿用上一个动作的移动和转向，不开火；下一条 `State` 的 `skipped` 为 1。只有崩溃、协议错误和非法动作（`move`、`turn` 超出 ±1024）判负。
+- **计量**：WebAssembly 用 Wasmtime 的 fuel，JavaScript 用插桩 gas，都是确定计量，同样的输入用量相同；Python 是本地信任代码，按墙钟时间计，超时跳拍。赛季配置里的 `fuel_per_us`、`gas_per_us` 把预算换算成各运行时的单位。
+- **复现**：WebAssembly 和 JavaScript 是严格复现（JavaScript 要同一 Node/V8 版本，记入赛季清单）；Python 限同机同版本。所有对局都可以按回放逐位重算。
+- **隔离**：WebAssembly 没有 WASI、没有时钟，只有一个限长日志导入；JavaScript 每局一个新的 V8 上下文，没有 `require`、`process`、`eval`、`new Function`，`Date` 和 `performance` 随 gas 走，`Math.random` 按种子；Python 每局一个子进程。
+
+## 各语言
+
+| 语言 | 运行时 | SDK | 基线 bot | 构建 |
+| --- | --- | --- | --- | --- |
+| Rust | WebAssembly | `sdk/rust/rico-bot`：`Bot` trait、`export_bot!`，附带内核同款的寻路、视线、整数角度 | `sdk/rust/basic-bot` | `cargo build --release --target wasm32-unknown-unknown --manifest-path sdk/rust/Cargo.toml` |
+| C++ | WebAssembly | `sdk/cpp/rico_bot.h`：`RICO_BOT(类名)`、`rico::log`、不依赖 libm 的数学函数；不用标准库 | `sdk/cpp/bots/basic.cpp` | `sh sdk/cpp/build.sh sdk/cpp/bots/basic.cpp out.wasm`（clang 和 lld） |
+| TypeScript / JavaScript | Node 工作进程 | `sdk/ts/src/bot.d.ts`（类型）；运行时提供全局 `rico`（常量）和 `log` | `sdk/ts/bots/basic.ts` | 不用构建，联赛直接加载 `.ts` 或 `.js` |
+| Python | 子进程 | `sdk/python/rico_bot`：`act()`、消息类型、常量 | `sdk/python/bots/basic.py` | 不用构建 |
+
+各语言的基线 bot 是同一套策略（基线 v1）：躲直线来袭的子弹；能直线看到最近的敌人（按路径距离）就瞄准、开火（自己在场的子弹不超过 2 发）、保持中等距离；看不到就沿最短路径追；没有进展就短暂后退。
+
+最小例子：
+
+```rust
+#![no_std]
+use rico_bot::{action, Action, Bot, Start, State};
+struct Spin;
+impl Bot for Spin {
+    fn start(_: &Start) -> Self { Spin }
+    fn decide(&mut self, s: &State) -> Action { action(0, 1024, s.tick % 60 == 0) }
+}
+rico_bot::export_bot!(Spin);
+```
+
+```cpp
+#include "rico_bot.h"
+struct Spin {
+  void start(const rico::Start&) {}
+  rico::Action decide(const rico::State& s) { return rico::act(0, 1024, s.tick % 60 == 0); }
+};
+RICO_BOT(Spin)
+```
+
+```ts
+function decide(s: { tick: number }) {
+  return { move: 0, turn: 1024, fire: s.tick % 60 === 0 };
+}
+```
+
+```python
+from rico_bot import act
+
+def decide(state):
+    return act(turn=1024, fire=state.tick % 60 == 0)
+```
+
+TypeScript 只能用可擦除的语法（类型、接口；不能用 enum、namespace），bot 文件运行时不能 import；在严格模式下运行；名字以 `__` 开头的标识符留给运行时。Python bot 用 `print` 输出的内容进入对局日志。
+
+## 运行赛季
+
+```bash
+cargo build --release -p arena-league
+./target/release/arena-league run seasons/smoke.json --out runs/smoke
+./target/release/arena-league verify runs/smoke
+```
+
+赛季配置（JSON）：
+
+| 字段 | 含义 | 默认 |
+| --- | --- | --- |
+| `name`、`seed` | 赛季名和种子 | 必填 |
+| `bots` | 参赛 bot：`id`、`runtime`（`builtin`、`wasm`、`js`、`python`）、`path`（相对赛季文件）、`version` | 必填 |
+| `duel` | `games`：1v1 局数，成对种子加换座排满所有配对；`symmetric`：只用中心对称地图 | 无 |
+| `ffa` | `games`：4 人混战局数，轮换组合和座位 | 无 |
+| `budget_us` | `decide`、`start`：标称预算，微秒 | 1000、100000 |
+| `fuel_per_us`、`gas_per_us` | 预算换算 | 24000、1500 |
+| `threads` | 并行线程数，0 为全部核 | 0 |
+| `node`、`js_worker` | Node 可执行文件、JavaScript 工作进程 | `node`、`runtime/js/worker.mjs` |
+| `python`、`python_sdk`、`python_decide_ms` | Python 命令、SDK 目录、单次决策的墙钟上限 | Windows `py -3`，其他 `python3`；`sdk/python`；50 |
+
+JavaScript 运行时第一次使用前要装依赖：`npm ci --prefix runtime/js`。
+
+输出目录里有 `manifest.json`（内核、规则哈希、协议、Wasmtime、Node/V8、Python 版本和每个 bot 文件的 SHA-256）、`games.jsonl`（每局一行：结果、名次、判负原因、每个座位的统计）、`replays.bin`（全部回放）、`ratings.json` 和 `report.md`（1v1 用 Bradley–Terry 最大似然的 Elo 和 95% 区间、对阵矩阵，混战用 Weng–Lin 评分，以及存活时长、命中率、反弹击杀占比、自杀率、算力用量）。

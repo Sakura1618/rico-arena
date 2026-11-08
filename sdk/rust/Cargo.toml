@@ -3,7 +3,7 @@
 # A separate workspace: bot crates are no_std cdylibs that make sense only on wasm32.
 [workspace]
 resolver = "2"
-members = ["rico-bot", "basic-bot"]
+members = ["rico-bot", "basic-bot", "busy-bot"]
 
 [workspace.package]
 version = "0.1.0"
