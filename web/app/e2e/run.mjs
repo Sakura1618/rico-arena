@@ -177,6 +177,96 @@ if (ONLY.includes('phone')) {
 
 if (!hasServer && (ONLY.includes('league') || ONLY.includes('training'))) console.log('skip league and training: no server');
 
+const info = hasServer ? await (await fetch(`${BASE}/api/info`)).json() : null;
+for (const theme of hasServer ? THEMES : []) {
+  // ---- 联赛与排行榜: create a season in the page, wait for the ladder, open a game ----
+  if (ONLY.includes('league')) {
+    const p = await page(theme);
+    await p.goto(`${BASE}/#league`);
+    await p.waitForSelector('[data-bot="builtin"]', { timeout: 15000 });
+    const name = `e2e-${theme}-${Date.now() % 100000}`;
+    await p.fill('#season-name', name);
+    for (const b of ['builtin', 'rust-basic', 'ts-basic', 'py-basic', 'duel-m3']) await p.check(`[data-bot="${b}"]`);
+    await p.fill('#per-pair', '6');
+    await p.fill('#ffa-games', '10');
+    const t0 = Date.now();
+    await p.click('#create-season');
+    await p.waitForFunction((n) => {
+      const d = document.querySelector('[data-testid="season-detail"]');
+      return d && d.textContent.includes(n) && d.querySelectorAll('[data-testid="ladder"] tbody tr').length === 5 && document.querySelectorAll('[data-testid="games"] tbody tr').length > 0;
+    }, name, { timeout: 180000 });
+    const rows = await p.$$eval('[data-testid="ladder"] tbody tr', (tr) => tr.map((r) => r.textContent));
+    check(`${theme} league: create to ladder end to end`, rows.length === 5, { seconds: (Date.now() - t0) / 1000, top: rows[0] });
+    const matrix = await p.$$eval('[data-testid="matrix"] td.cell', (td) => td.filter((t) => t.textContent.trim()).length);
+    check(`${theme} league: head-to-head matrix filled`, matrix === 20, { cells: matrix });
+    await p.screenshot({ path: join(OUT, `${theme}-league.png`), fullPage: true });
+    // the server's season files verify like any league season
+    await p.click('[data-testid="games"] tbody tr:first-child');
+    await p.waitForFunction(() => window.__replay && window.__replay.player.meta, null, { timeout: 15000 });
+    await p.click('[data-testid="verify"]');
+    const verdict = await p.textContent('[data-testid="verdict"]');
+    check(`${theme} league: a season game opens as a replay and verifies`, verdict.startsWith('通过'), verdict);
+    await p.close();
+  }
+
+  // ---- 训练监控: a run directory whose log grows while the page watches ----
+  if (ONLY.includes('training')) {
+    const { mkdirSync: mk, writeFileSync: wf, appendFileSync: af } = await import('node:fs');
+    const runDir = join(info.dataDir.replace(/^\\\\\?\\/, ''), 'runs', `e2e-${theme}`);
+    mk(runDir, { recursive: true });
+    const rec = (i) => JSON.stringify({ iter: i, time: i * 2.5, samples: i * 1048576, sps: 1800000 + (i % 7) * 10000, rollout_s: 0.3, update_s: 0.2, lr: 0.0006, pg: -0.01, vf: 0.02, ent: 1.2 - i / 1000, kl: 0.004, clip: 0.05, rounds: 900, vs_bot: [0.5 + i / 400, 300], ...(i % 10 === 0 ? { eval_bot: { win: 0.4 + i / 200, draw: 0.1, loss: 0.5 - i / 200, rounds: 512 } } : {}) });
+    wf(join(runDir, 'log.jsonl'), Array.from({ length: 40 }, (_, i) => rec(i + 1)).join('\n') + '\n');
+    wf(join(runDir, 'config.json'), JSON.stringify({ args: { mode: 'duel' } }));
+    const p = await page(theme);
+    await p.goto(`${BASE}/#training`);
+    await p.waitForSelector('[data-testid="runs"]', { timeout: 15000 });
+    await p.click(`[data-testid="runs"] button:has-text("e2e-${theme}")`);
+    await p.waitForFunction(() => document.querySelector('[data-testid="iter"]')?.textContent === '40', null, { timeout: 15000 });
+    const t0 = Date.now();
+    af(join(runDir, 'log.jsonl'), [41, 42, 43].map(rec).join('\n') + '\n');
+    await p.waitForFunction(() => document.querySelector('[data-testid="iter"]')?.textContent === '43', null, { timeout: 10000 }).catch(() => {});
+    const iter = await p.textContent('[data-testid="iter"]');
+    check(`${theme} training: new log lines show up live`, iter === '43', { iter, seconds: (Date.now() - t0) / 1000 });
+    await sleep(500);
+    await p.screenshot({ path: join(OUT, `${theme}-training.png`), fullPage: true });
+    await p.close();
+  }
+
+  // ---- 真人对战 with bots on the local server (WebSocket, protocol v1) ----
+  if (ONLY.includes('play')) {
+    const p = await page(theme);
+    await p.goto(`${BASE}/#play`);
+    await p.waitForFunction(() => window.__game, null, { timeout: 15000 });
+    await p.waitForSelector('select[data-seat="0"] option[value="server:py-basic"]', { state: 'attached', timeout: 15000 });
+    await p.selectOption('#mode', 'duel');
+    await p.selectOption('select[data-seat="0"]', 'server:rust-basic');
+    await p.selectOption('select[data-seat="1"]', 'server:py-basic');
+    await p.waitForFunction(() => window.__game.lastView && window.__game.lastView.cur.phase === 1, null, { timeout: 20000 });
+    await sleep(500);
+    await p.evaluate(() => { window.__game.waits.length = 0; window.__game.frameTimes.length = 0; });
+    // ticks played over four seconds (a new round starts again from tick 0); a round's result
+    // banner holds the game, so time under it does not count
+    const s = await p.evaluate(async () => {
+      const g = window.__game;
+      let last = g.lastView.cur.tick, ticks = 0, held = 0, prevT = performance.now();
+      const t0 = prevT;
+      while (performance.now() - t0 < 4000) {
+        await new Promise((r) => setTimeout(r, 50));
+        const v = g.lastView, now = performance.now();
+        if (v.banner && v.banner.kind !== undefined && v.cur.phase !== 1) held += now - prevT;
+        if (v.cur.tick > last) ticks += v.cur.tick - last;
+        last = v.cur.tick;
+        prevT = now;
+      }
+      const w = [...g.waits].sort((a, b) => a - b);
+      return { ticks, seconds: (4000 - held) / 1000, decisions: w.length, p50: w[w.length >> 1], max: w[w.length - 1], skips: g.serverSkips, fps: 1000 / (g.frameTimes.reduce((a, b) => a + b, 0) / g.frameTimes.length) };
+    });
+    const rate = s.ticks / s.seconds;
+    check(`${theme} play: server bots play at full speed`, rate >= 55 && s.decisions > 100 && s.skips.every((k) => k <= 2), { tickRate: rate, ...s });
+    await p.close();
+  }
+}
+
 check('no page errors', errors.length === 0, errors.slice(0, 10));
 writeFileSync(join(OUT, 'results.json'), JSON.stringify({ base: BASE, server: hasServer, results, errors }, null, 2));
 await browser.close();

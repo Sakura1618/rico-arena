@@ -9,7 +9,7 @@ import { Game, MODES, seatName, type ModeName, type SeatSpec } from '../kernel/g
 import { scores, type View } from '../kernel/geometry';
 import { gamepads, installKeyboard, touchOnly, virtualPad } from '../kernel/input';
 import { wsUrl } from '../api/client';
-import { addSessionReplay, download, go, pendingReplay, recalled, remember, useServer, useSessionReplays, useTheme } from '../state';
+import { addSessionReplay, download, go, pendingPlay, pendingReplay, recalled, remember, useServer, useSessionReplays, useTheme } from '../state';
 
 /** A seat choice in the menu: an id that maps to a SeatSpec. */
 interface Choice {
@@ -39,7 +39,8 @@ async function toSpec(id: string, bots: BotInfo[]): Promise<SeatSpec> {
   if (id === 'policy:duel-m3') return { kind: 'policy', name: 'duel-m3', bytes: await loadBundledPolicy() };
   if (id.startsWith('server:')) {
     const bot = id.slice(7);
-    const info = bots.find((b) => b.id === bot);
+    const list = bots.length ? bots : await api.bots().catch(() => [] as BotInfo[]);
+    const info = list.find((b) => b.id === bot);
     // trained policies run in the page, like the built-in bot; other bots on the server
     if (info?.runtime === 'policy') return { kind: 'policy', name: bot, bytes: new Uint8Array(await api.botFile(bot)) };
     return { kind: 'server', bot };
@@ -61,8 +62,15 @@ export function Play() {
   const game = useRef<Game | null>(null);
   const roundRef = useRef(0);
   const renderer = useRenderer(canvas, theme, () => roundRef.current);
-  const [mode, setMode] = useState<ModeName>((recalled.mode as ModeName) in MODES ? (recalled.mode as ModeName) : 'duel');
+  // another page may have set up the match (the training page's checkpoint match)
+  const [handed] = useState(() => {
+    const p = pendingPlay.get();
+    pendingPlay.set(null);
+    return p;
+  });
+  const [mode, setMode] = useState<ModeName>(handed?.mode ?? ((recalled.mode as ModeName) in MODES ? (recalled.mode as ModeName) : 'duel'));
   const [seats, setSeats] = useState<string[]>(() => {
+    if (handed) return handed.seats;
     const saved = recalled.seats as string[] | undefined;
     return saved && saved.length === MODES[mode].players ? saved : defaultSeats(mode);
   });
@@ -96,7 +104,8 @@ export function Play() {
         const g = await Game.start({
           mode,
           seats: specs,
-          botUrl: info ? wsUrl('/bot') : undefined,
+          // the server may be found after the page opened: always try it when served over HTTP
+          botUrl: location.protocol.startsWith('http') ? wsUrl('/bot') : undefined,
           onFrame: (view) => {
             roundRef.current = view.match.round;
             renderer.current?.frame(view);

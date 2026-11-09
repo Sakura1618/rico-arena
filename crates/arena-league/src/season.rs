@@ -422,8 +422,31 @@ pub struct Outcome {
     pub out: PathBuf,
 }
 
-/// Runs the season described by `cfg` and writes its outputs to `out`.
+/// Runs the season described by `cfg` and writes its outputs to `out`; unless `quiet`,
+/// prints progress every five seconds.
 pub fn run(cfg: &SeasonConfig, base: &Path, out: &Path, quiet: bool) -> Result<Outcome, String> {
+    let started = Instant::now();
+    let last = Mutex::new(Instant::now());
+    run_with(cfg, base, out, &|done, total| {
+        let mut last = last.lock().unwrap();
+        if !quiet && last.elapsed() >= Duration::from_secs(5) {
+            *last = Instant::now();
+            eprintln!(
+                "  {done} / {total} games, {:.0} s",
+                started.elapsed().as_secs_f64()
+            );
+        }
+    })
+}
+
+/// Runs a season like [`run`], calling `progress(done, total)` about four times a second
+/// while games are played (the local server reports it to the web app).
+pub fn run_with(
+    cfg: &SeasonConfig,
+    base: &Path,
+    out: &Path,
+    progress: &(dyn Fn(usize, usize) + Sync),
+) -> Result<Outcome, String> {
     let bots = load_bots(cfg, base)?;
     fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let write = |name: &str, text: String| {
@@ -513,22 +536,12 @@ pub fn run(cfg: &SeasonConfig, base: &Path, out: &Path, quiet: bool) -> Result<O
                 }
             });
         }
-        if !quiet {
-            let mut last = Instant::now();
-            while done.load(Ordering::Relaxed) < games.len() {
-                std::thread::sleep(Duration::from_millis(100));
-                if last.elapsed() >= Duration::from_secs(5) {
-                    last = Instant::now();
-                    eprintln!(
-                        "  {} / {} games, {:.0} s",
-                        done.load(Ordering::Relaxed),
-                        games.len(),
-                        started.elapsed().as_secs_f64()
-                    );
-                }
-            }
+        while done.load(Ordering::Relaxed) < games.len() {
+            std::thread::sleep(Duration::from_millis(250));
+            progress(done.load(Ordering::Relaxed), games.len());
         }
     });
+    progress(games.len(), games.len());
     let seconds = started.elapsed().as_secs_f64();
     let games: Vec<GameRecord> = results
         .into_inner()
@@ -589,6 +602,52 @@ pub fn read_replays(path: &Path) -> Result<Vec<(u32, Vec<u8>)>, String> {
         return Err("trailing bytes in replay file".into());
     }
     Ok(out)
+}
+
+/// One game's replay from `replays.bin`, reading only the record headers before it.
+pub fn read_replay(path: &Path, game: u32) -> Result<Vec<u8>, String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut head = [0u8; 12];
+    f.read_exact(&mut head).map_err(|e| e.to_string())?;
+    if &head[..8] != REPLAYS_MAGIC {
+        return Err("not a season replay file".into());
+    }
+    let count = u32::from_le_bytes([head[8], head[9], head[10], head[11]]);
+    for _ in 0..count {
+        let mut rec = [0u8; 8];
+        f.read_exact(&mut rec)
+            .map_err(|_| "truncated replay file")?;
+        let index = u32::from_le_bytes([rec[0], rec[1], rec[2], rec[3]]);
+        let len = u32::from_le_bytes([rec[4], rec[5], rec[6], rec[7]]) as usize;
+        if index == game {
+            let mut bytes = vec![0u8; len];
+            f.read_exact(&mut bytes)
+                .map_err(|_| "truncated replay file")?;
+            return Ok(bytes);
+        }
+        f.seek(SeekFrom::Current(len as i64))
+            .map_err(|e| e.to_string())?;
+    }
+    Err(format!("no game {game} in {}", path.display()))
+}
+
+/// One bot outside a season: the local server runs it for a game played in the browser,
+/// with the season's runtimes and budgets. `ctx` holds the JavaScript worker, so a
+/// caller that plays several games with JavaScript bots keeps it between them.
+pub fn spawn_bot(
+    entry: &BotEntry,
+    cfg: &SeasonConfig,
+    base: &Path,
+    ctx: &mut ThreadCtx,
+    seat: usize,
+) -> Result<Box<dyn Bot>, String> {
+    let one = SeasonConfig {
+        bots: vec![entry.clone()],
+        ..cfg.clone()
+    };
+    let loaded = load_bots(&one, base)?;
+    Ok(loaded[0].spawn(&one, ctx, seat))
 }
 
 /// `node vX (V8 Y)` of the given Node executable.

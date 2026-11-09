@@ -8,6 +8,7 @@ members = [
     "crates/arena-replay",
     "crates/arena-policy",
     "crates/arena-league",
+    "crates/arena-server",
     "crates/arena-batch",
     "crates/arena-check",
     "crates/arena-wasm",

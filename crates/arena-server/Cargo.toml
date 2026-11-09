@@ -1,0 +1,24 @@
+[package]
+name = "arena-server"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Local server: hosts the web app; bots, seasons, replays and training runs over HTTP and WebSocket."
+
+[dependencies]
+arena-core = { path = "../arena-core" }
+arena-proto = { path = "../arena-proto" }
+arena-botrt = { path = "../arena-botrt" }
+arena-replay = { path = "../arena-replay" }
+arena-policy = { path = "../arena-policy" }
+arena-league = { path = "../arena-league" }
+axum = { version = "0.8", features = ["ws"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
+tower-http = { version = "0.6", features = ["fs"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[lints]
+workspace = true

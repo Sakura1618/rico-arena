@@ -122,6 +122,8 @@ class ServerSeat {
   seq = 0;
   pending: { seq: number; t0: number } | null = null;
   reply: Uint8Array | null = null;
+  /** Milliseconds from sending the last state to its reply. */
+  rtt = 0;
   skipped = false;
   skips = 0;
   queue: Uint8Array[] = [];
@@ -143,13 +145,17 @@ class ServerSeat {
           this.failed = msg.fault || msg.error;
           onFail(this.failed!);
         } else if (msg.skip !== undefined && this.pending && msg.skip === this.pending.seq) {
+          this.rtt = performance.now() - this.pending.t0;
           this.reply = new Uint8Array(0);
         }
         return;
       }
       const b = new Uint8Array(m.data as ArrayBuffer);
       const seq = new DataView(b.buffer).getUint32(0, true);
-      if (this.pending && seq === this.pending.seq) this.reply = b.subarray(4);
+      if (this.pending && seq === this.pending.seq) {
+        this.rtt = performance.now() - this.pending.t0;
+        this.reply = b.subarray(4);
+      }
     };
     this.ws.onerror = () => {
       if (!this.failed) {
@@ -282,7 +288,7 @@ export class Game {
 
   /** Feeds every seat's input for the coming tick. False when a server bot's reply is
    * still awaited (the tick waits). */
-  private inputs(now: number): boolean {
+  private inputs(): boolean {
     const x = this.k.x;
     const decides = x.arena_decides_now() === 1;
     let waiting = false;
@@ -319,7 +325,7 @@ export class Game {
           }
           const p = b.pending!;
           if (b.reply) {
-            this.waits.push(now - p.t0);
+            this.waits.push(b.rtt);
             if (b.reply.length > 0) {
               this.k.put(b.reply);
               const r = x.arena_action(seat);
@@ -335,7 +341,7 @@ export class Game {
             }
             b.pending = null;
             b.reply = null;
-          } else if (now - p.t0 >= SERVER_REPLY_MS) {
+          } else if (performance.now() - p.t0 >= SERVER_REPLY_MS) {
             b.skipped = true;
             b.skips += 1;
             b.pending = null;
@@ -349,9 +355,21 @@ export class Game {
     return !waiting;
   }
 
-  private step(now: number): boolean {
-    if (!this.inputs(now)) return false;
+  /** On landing on a decision tick, sends the server bots their state at once, so the
+   * replies are usually back before the next frame steps this tick. */
+  private prefetch(): void {
+    const x = this.k.x;
+    if (x.arena_decides_now() !== 1) return;
+    this.server.forEach((b, seat) => {
+      if (!b || !b.ready || b.pending || b.failed || (this.forfeit >> seat) & 1) return;
+      b.request(this.k.out(x.arena_msg_state(b.skipped ? 1 : 0)));
+    });
+  }
+
+  private step(): boolean {
+    if (!this.inputs()) return false;
     this.k.x.arena_step();
+    this.prefetch();
     this.prev = this.cur;
     this.cur = this.k.snapshot(this.mapSerial);
     this.emit(this.prev, this.cur);
@@ -410,7 +428,7 @@ export class Game {
     if (!this.pausedFlag && !this.hold) {
       this.acc += dt;
       while (this.acc >= STEP) {
-        if (!this.step(now)) {
+        if (!this.step()) {
           // waiting on a server bot: keep at most one tick of backlog
           this.acc = Math.min(this.acc, STEP);
           break;
