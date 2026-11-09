@@ -75,7 +75,10 @@ def bfs(start_cell):
 
 
 def clear(x0, y0, x1, y1, radius):
-    """Conservative straight-line visibility: three parallel rays, a wall check at every cell change."""
+    """Approximate straight-line visibility: three parallel rays, a wall check at every cell change.
+
+    It can miss a wall end that a bullet would clip, so this bot sometimes shoots into a corner
+    and is hit by its own rebound; the Rust SDK has the kernel's exact test (``los::clear``)."""
     length = math.hypot(x1 - x0, y1 - y0)
     if length == 0:
         return True

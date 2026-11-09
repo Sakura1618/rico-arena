@@ -85,7 +85,9 @@ function bfs(from: [number, number]): number[] {
   return dist;
 }
 
-/** Conservative straight-line visibility: three parallel rays, a wall check at every cell change. */
+/** Approximate straight-line visibility: three parallel rays, a wall check at every cell change.
+ * It can miss a wall end that a bullet would clip, so this bot sometimes shoots into a corner
+ * and is hit by its own rebound; the Rust SDK has the kernel's exact test (`los::clear`). */
 function clear(x0: number, y0: number, x1: number, y1: number, radius: number): boolean {
   const len = Math.hypot(x1 - x0, y1 - y0);
   if (len === 0) return true;

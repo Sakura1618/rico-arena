@@ -66,7 +66,9 @@ class Basic {
       }
     }
   }
-  // Conservative straight-line visibility: three parallel rays, a wall check at every cell change.
+  // Approximate straight-line visibility: three parallel rays, a wall check at every cell change.
+  // It can miss a wall end that a bullet would clip, so this bot sometimes shoots into a corner and
+  // is hit by its own rebound; the Rust SDK has the kernel's exact test (los::clear).
   bool clear(double x0, double y0, double x1, double y1, double radius) const {
     double len = hypot(x1 - x0, y1 - y0);
     if (len == 0) return true;
