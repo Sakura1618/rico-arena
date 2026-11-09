@@ -70,7 +70,7 @@ fn main() {
             bot.start(start).expect("start");
             for s in states {
                 let t0 = Instant::now();
-                let d = bot.decide(&world, s).expect("decide");
+                let d = bot.decide(Some(&world), s).expect("decide");
                 ns += t0.elapsed().as_nanos();
                 fuel += d.used;
             }

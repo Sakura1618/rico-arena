@@ -193,7 +193,7 @@ impl Bot for JsBot {
         Ok(Decision::start(r.status == OK, r.used))
     }
 
-    fn decide(&mut self, _world: &World, state: &State) -> Result<Decision, Fault> {
+    fn decide(&mut self, _world: Option<&World>, state: &State) -> Result<Decision, Fault> {
         let mut b = [0u8; State::SIZE];
         state.write(&mut b);
         let r = self.call(STATE, &b)?;

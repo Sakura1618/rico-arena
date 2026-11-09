@@ -1,0 +1,13 @@
+[package]
+name = "arena-policy"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Trained policies as bots: the .policy weight format and a dependency-free MLP forward pass."
+
+[dependencies]
+arena-core = { path = "../arena-core" }
+arena-ai = { path = "../arena-ai" }
+
+[lints]
+workspace = true

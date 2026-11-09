@@ -10,6 +10,9 @@
 mod generated;
 pub use generated::*;
 
+#[cfg(feature = "world")]
+pub mod world;
+
 /// Bytes before a frame's payload: length and kind.
 pub const FRAME_HEADER: usize = 8;
 

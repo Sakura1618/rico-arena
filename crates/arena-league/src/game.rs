@@ -135,7 +135,7 @@ pub fn play(
                     continue;
                 }
                 let asked = std::time::Instant::now();
-                let answer = bot.decide(&world, &state);
+                let answer = bot.decide(Some(&world), &state);
                 let wall = asked.elapsed().as_micros() as u64;
                 s.wall_us_total += wall;
                 s.wall_us_max = s.wall_us_max.max(wall);

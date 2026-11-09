@@ -5,16 +5,22 @@
 //! [`HASH_EVERY`] ticks, and the end. A skipped decision is recorded as the input that
 //! held, so re-simulating needs no bots. [`Replay::verify`] re-simulates and compares.
 //!
-//! Binary layout (little-endian), format 1:
+//! Binary layout (little-endian):
 //!
 //! ```text
 //! magic "RICOREP1" | format u32 | kernel_version u32 | rules_hash u64 | api_version u32
 //! mode u8 | players u8 | symmetric u8 | forfeit u8 | seed u64
 //! seats: count u8, then per seat len u8 + UTF-8 label
-//! decisions: count u32, then runs: repeat u16 + players x (move i16, turn i16, fire u8)
+//! inputs: count u32, then runs: repeat u16 + players x (move i16, turn i16, fire u8)
 //! hashes: count u32, then (tick u32, hash u64)
 //! end_tick u32 | outcome i32 | final_hash u64
 //! ```
+//!
+//! Format 1 ([`Cadence::Decision`], the league's) holds one input row per decision tick;
+//! the row holds until the next decision and its fire request counts on the decision tick
+//! only. Format 2 ([`Cadence::Tick`]) holds one row per tick played: games with human
+//! players, whose input is read every tick (R-TICK-001). [`Playback`] steps a replay of
+//! either format and seeks to any tick through keyframes.
 
 #![no_std]
 
@@ -29,7 +35,28 @@ use arena_core::world::{Input, Mode, MAX_TANKS};
 use arena_core::{Config, World, KERNEL_VERSION, RULES_HASH};
 
 pub const MAGIC: &[u8; 8] = b"RICOREP1";
+/// The format the league writes: one input row per decision tick.
 pub const FORMAT: u32 = 1;
+/// One input row per tick (games with human players).
+pub const FORMAT_TICKS: u32 = 2;
+
+/// When a replay's input rows apply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cadence {
+    /// One row per decision tick ([`decides_now`]), held until the next one (format 1).
+    Decision,
+    /// One row per tick (format 2).
+    Tick,
+}
+
+impl Cadence {
+    pub fn format(self) -> u32 {
+        match self {
+            Cadence::Decision => FORMAT,
+            Cadence::Tick => FORMAT_TICKS,
+        }
+    }
+}
 /// Ticks between recorded state hashes.
 pub const HASH_EVERY: u32 = 600;
 
@@ -42,7 +69,10 @@ pub struct Replay {
     pub seed: u64,
     /// One label per seat, such as `rust-basic@1`.
     pub seats: Vec<String>,
-    /// Effective inputs at each decision tick; `fire` is the request for that tick only.
+    /// When the rows of `decisions` apply.
+    pub cadence: Cadence,
+    /// Effective inputs at each decision tick (or each tick, see `cadence`); `fire` is the
+    /// request for that tick only.
     pub decisions: Vec<[Input; MAX_TANKS]>,
     /// (tick, state hash) after every `HASH_EVERY`-th tick.
     pub hashes: Vec<(u32, u64)>,
@@ -61,7 +91,21 @@ pub struct Recorder {
 }
 
 impl Recorder {
+    /// A recorder of decision-tick inputs (format 1): call [`Recorder::decision`] at each
+    /// decision tick.
     pub fn new(config: Config, seed: u64, api_version: u32, seats: Vec<String>) -> Recorder {
+        Recorder::with_cadence(config, seed, api_version, seats, Cadence::Decision)
+    }
+
+    /// A recorder with the given cadence; for [`Cadence::Tick`] call
+    /// [`Recorder::decision`] with the inputs of every tick, before stepping it.
+    pub fn with_cadence(
+        config: Config,
+        seed: u64,
+        api_version: u32,
+        seats: Vec<String>,
+        cadence: Cadence,
+    ) -> Recorder {
         Recorder {
             replay: Replay {
                 kernel_version: KERNEL_VERSION,
@@ -70,6 +114,7 @@ impl Recorder {
                 config,
                 seed,
                 seats,
+                cadence,
                 decisions: Vec::new(),
                 hashes: Vec::new(),
                 end_tick: 0,
@@ -124,7 +169,7 @@ impl Replay {
         let n = self.config.players as usize;
         let mut b = Vec::with_capacity(64 + self.decisions.len() * (2 + 5 * n));
         b.extend_from_slice(MAGIC);
-        b.extend_from_slice(&FORMAT.to_le_bytes());
+        b.extend_from_slice(&self.cadence.format().to_le_bytes());
         b.extend_from_slice(&self.kernel_version.to_le_bytes());
         b.extend_from_slice(&self.rules_hash.to_le_bytes());
         b.extend_from_slice(&self.api_version.to_le_bytes());
@@ -174,10 +219,15 @@ impl Replay {
         if r.take(8)? != MAGIC {
             return Err("not a replay".into());
         }
-        let format = r.u32()?;
-        if format != FORMAT {
-            return Err(format!("replay format {format}, expected {FORMAT}"));
-        }
+        let cadence = match r.u32()? {
+            FORMAT => Cadence::Decision,
+            FORMAT_TICKS => Cadence::Tick,
+            f => {
+                return Err(format!(
+                    "replay format {f}, expected {FORMAT} or {FORMAT_TICKS}"
+                ))
+            }
+        };
         let kernel_version = r.u32()?;
         let rules_hash = r.u64()?;
         let api_version = r.u32()?;
@@ -239,6 +289,7 @@ impl Replay {
             config,
             seed,
             seats,
+            cadence,
             decisions,
             hashes,
             end_tick,
@@ -248,32 +299,26 @@ impl Replay {
         })
     }
 
-    /// Re-simulates the game from its seed and inputs and checks every recorded hash, the
-    /// end tick, the outcome and the final hash. Needs the same kernel and rules.
-    pub fn verify(&self) -> Result<(), String> {
+    /// Checks that this kernel can replay the game.
+    pub fn check_versions(&self) -> Result<(), String> {
         if self.kernel_version != KERNEL_VERSION || self.rules_hash != RULES_HASH {
             return Err(format!(
                 "recorded with kernel {} rules {:016x}; this is kernel {KERNEL_VERSION} rules {RULES_HASH:016x}",
                 self.kernel_version, self.rules_hash
             ));
         }
-        let n = self.config.players as usize;
+        Ok(())
+    }
+
+    /// Re-simulates the game from its seed and inputs and checks every recorded hash, the
+    /// end tick, the outcome and the final hash. Needs the same kernel and rules.
+    pub fn verify(&self) -> Result<(), String> {
+        self.check_versions()?;
         let mut world = World::new(self.config, self.seed);
-        let mut inputs = [Input::default(); MAX_TANKS];
-        let mut next = 0;
+        let mut cursor = Cursor::default();
         let mut hashes = self.hashes.iter();
         while world.tick() < self.end_tick && !world.is_over() {
-            if decides_now(&world) {
-                let row = self.decisions.get(next).ok_or_else(|| {
-                    format!("inputs end at decision {next}, tick {}", world.tick())
-                })?;
-                inputs = *row;
-                next += 1;
-            }
-            world.step(&inputs[..n]);
-            for i in &mut inputs {
-                i.fire = false;
-            }
+            cursor.step(self, &mut world)?;
             if world.tick().is_multiple_of(HASH_EVERY) {
                 let want = hashes
                     .next()
@@ -287,8 +332,11 @@ impl Replay {
                 }
             }
         }
-        if next != self.decisions.len() {
-            return Err(format!("{} inputs unused", self.decisions.len() - next));
+        if cursor.next != self.decisions.len() {
+            return Err(format!(
+                "{} inputs unused",
+                self.decisions.len() - cursor.next
+            ));
         }
         if hashes.next().is_some() {
             return Err("more hashes recorded than ticks played".into());
@@ -314,6 +362,125 @@ impl Replay {
             ));
         }
         Ok(())
+    }
+}
+
+/// Where a re-simulation is in the replay's input rows.
+#[derive(Clone, Copy, Debug, Default)]
+struct Cursor {
+    /// The next row to apply.
+    next: usize,
+    /// Inputs that hold between decision ticks (fire already cleared).
+    held: [Input; MAX_TANKS],
+    /// Inputs applied by the last step, fire requests included.
+    last: [Input; MAX_TANKS],
+}
+
+impl Cursor {
+    /// Applies the inputs due at `world`'s tick and steps it once.
+    fn step(&mut self, replay: &Replay, world: &mut World) -> Result<(), String> {
+        let due = match replay.cadence {
+            Cadence::Decision => decides_now(world),
+            Cadence::Tick => true,
+        };
+        if due {
+            let row = replay
+                .decisions
+                .get(self.next)
+                .ok_or_else(|| format!("inputs end at row {}, tick {}", self.next, world.tick()))?;
+            self.held = *row;
+            self.next += 1;
+        }
+        let n = replay.config.players as usize;
+        world.step(&self.held[..n]);
+        self.last = self.held;
+        for i in &mut self.held {
+            i.fire = false;
+        }
+        Ok(())
+    }
+}
+
+/// Ticks between the keyframes a [`Playback`] keeps.
+pub const KEY_EVERY: u32 = 120;
+
+/// Steps through a replay and seeks to any tick: keeps the world every [`KEY_EVERY`]
+/// ticks, so a seek re-simulates fewer than `KEY_EVERY` ticks.
+pub struct Playback {
+    replay: Replay,
+    keys: Vec<(World, Cursor)>,
+    world: World,
+    cursor: Cursor,
+    end: u32,
+}
+
+impl Playback {
+    /// Plays the whole replay once to build the keyframes and find where it ends. The
+    /// recorded hashes are not checked here ([`Replay::verify`] does that).
+    pub fn new(replay: Replay) -> Result<Playback, String> {
+        replay.check_versions()?;
+        let start = World::new(replay.config, replay.seed);
+        let mut world = start.clone();
+        let mut cursor = Cursor::default();
+        let mut keys = Vec::new();
+        while world.tick() < replay.end_tick && !world.is_over() {
+            if world.tick().is_multiple_of(KEY_EVERY) {
+                keys.push((world.clone(), cursor));
+            }
+            cursor.step(&replay, &mut world)?;
+        }
+        let end = world.tick();
+        Ok(Playback {
+            replay,
+            keys,
+            world: start,
+            cursor: Cursor::default(),
+            end,
+        })
+    }
+
+    pub fn replay(&self) -> &Replay {
+        &self.replay
+    }
+
+    /// The world at the current tick.
+    pub fn world(&self) -> &World {
+        &self.world
+    }
+
+    /// The tick the game ends at.
+    pub fn end(&self) -> u32 {
+        self.end
+    }
+
+    /// Inputs applied by the step that led to the current tick (all idle at tick 0).
+    pub fn last_inputs(&self) -> &[Input; MAX_TANKS] {
+        &self.cursor.last
+    }
+
+    /// Advances one tick; false at the end.
+    pub fn step(&mut self) -> bool {
+        if self.world.tick() >= self.end {
+            return false;
+        }
+        // Every row was checked while the keyframes were built.
+        self.cursor.step(&self.replay, &mut self.world).is_ok()
+    }
+
+    /// Moves to the state after `tick` ticks (clamped to the end): from the current state
+    /// when it is at most a keyframe interval behind, otherwise from the last keyframe at
+    /// or before `tick`.
+    pub fn seek(&mut self, tick: u32) {
+        let tick = tick.min(self.end);
+        let here = self.world.tick();
+        if tick < here || tick - here >= KEY_EVERY {
+            let k = (tick / KEY_EVERY) as usize;
+            if let Some((w, c)) = self.keys.get(k.min(self.keys.len().saturating_sub(1))) {
+                self.world = w.clone();
+                self.cursor = *c;
+            }
+        }
+        while self.world.tick() < tick && self.step() {}
     }
 }
 

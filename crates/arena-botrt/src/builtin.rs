@@ -38,7 +38,10 @@ impl Bot for Builtin {
         Ok(Decision::start(true, 0))
     }
 
-    fn decide(&mut self, world: &World, _state: &State) -> Result<Decision, Fault> {
+    fn decide(&mut self, world: Option<&World>, _state: &State) -> Result<Decision, Fault> {
+        let world = world.ok_or_else(|| {
+            Fault::Protocol("the built-in bot runs only where the game runs".into())
+        })?;
         let input = self.bot.decide(world, &mut self.nav, self.seat);
         Ok(Decision {
             action: Some(input_action(&input)),

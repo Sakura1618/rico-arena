@@ -74,12 +74,16 @@ class ActionCodec:
 
 
 def save(path, policy: Policy, **extra):
-    from .. import versions
+    """Saves a checkpoint, and next to it the same weights as a ``.policy`` file for the
+    league and the browser (``export.py``)."""
+    import os
 
-    torch.save(
-        {"config": policy.config, "state": policy.state_dict(), "versions": versions(), **extra},
-        path,
-    )
+    from .. import versions
+    from .export import meta_of, write_policy
+
+    checkpoint = {"config": policy.config, "state": policy.state_dict(), "versions": versions(), **extra}
+    torch.save(checkpoint, path)
+    write_policy(os.path.splitext(path)[0] + ".policy", policy.config, checkpoint["state"], meta_of(checkpoint, path))
 
 
 def load(path, device="cpu") -> Policy:

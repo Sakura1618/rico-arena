@@ -51,6 +51,7 @@ version = "0.0.0"
 dependencies = [
  "arena-ai",
  "arena-core",
+ "arena-policy",
  "arena-proto",
  "wasmtime",
 ]
@@ -83,6 +84,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "arena-policy"
+version = "0.0.0"
+dependencies = [
+ "arena-ai",
+ "arena-core",
+]
+
+[[package]]
 name = "arena-proto"
 version = "0.0.0"
 dependencies = [
@@ -103,6 +112,9 @@ version = "0.0.0"
 dependencies = [
  "arena-ai",
  "arena-core",
+ "arena-policy",
+ "arena-proto",
+ "arena-replay",
 ]
 
 [[package]]

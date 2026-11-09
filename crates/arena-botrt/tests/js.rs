@@ -50,7 +50,9 @@ fn a_javascript_bot_plays_and_a_stuck_worker_is_killed() {
     let mut bot = open(&h, &path, BUDGET).unwrap();
     bot.start(&start_message(&world, 0, 9, 1000, 100_000))
         .unwrap();
-    let d = bot.decide(&world, &state_message(&world, false)).unwrap();
+    let d = bot
+        .decide(Some(&world), &state_message(&world, false))
+        .unwrap();
     let a = d.action.unwrap();
     assert_eq!((a.r#move, a.turn, a.fire), (1024, 20, 1));
     assert!(d.used > 0);
@@ -63,14 +65,16 @@ fn a_javascript_bot_plays_and_a_stuck_worker_is_killed() {
     let mut slow = open(&h, &slow, BUDGET).unwrap();
     slow.start(&start_message(&world, 1, 9, 1000, 100_000))
         .unwrap();
-    let r = slow.decide(&world, &state_message(&world, false));
+    let r = slow.decide(Some(&world), &state_message(&world, false));
     assert!(
         matches!(&r, Err(Fault::Crash(m)) if m.contains("no reply")),
         "{r:?}"
     );
     assert!(h.lock().unwrap().is_dead());
     // The other bot on that worker now fails too; the league replaces dead workers.
-    assert!(bot.decide(&world, &state_message(&world, false)).is_err());
+    assert!(bot
+        .decide(Some(&world), &state_message(&world, false))
+        .is_err());
 }
 
 #[test]

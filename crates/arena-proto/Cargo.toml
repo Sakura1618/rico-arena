@@ -5,7 +5,12 @@ edition.workspace = true
 publish.workspace = true
 description = "Bot protocol v1: fixed-layout messages generated from schemas/protocol-v1.json."
 
+[features]
+# Builds messages from a kernel World (hosts: runtimes, league, browser). Bots leave it off.
+world = ["dep:arena-core"]
+
 [dependencies]
+arena-core = { path = "../arena-core", optional = true }
 
 [dev-dependencies]
 arena-core = { path = "../arena-core" }

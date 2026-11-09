@@ -36,7 +36,7 @@ fn world() -> World {
 fn decide_at(bot: &mut dyn Bot, w: &World, tick: u32) -> Result<arena_botrt::Decision, Fault> {
     let mut s = state_message(w, false);
     s.tick = tick;
-    bot.decide(w, &s)
+    bot.decide(Some(w), &s)
 }
 
 #[test]

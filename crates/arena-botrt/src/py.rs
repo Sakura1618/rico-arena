@@ -155,7 +155,7 @@ impl Bot for PyBot {
         }
     }
 
-    fn decide(&mut self, _world: &World, state: &State) -> Result<Decision, Fault> {
+    fn decide(&mut self, _world: Option<&World>, state: &State) -> Result<Decision, Fault> {
         let mut b = [0u8; State::SIZE];
         state.write(&mut b);
         let limit = self.config.decide_limit;

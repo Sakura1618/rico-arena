@@ -213,7 +213,7 @@ impl Bot for WasmBot {
         Ok(Decision::start(used.is_some(), used.unwrap_or(fuel)))
     }
 
-    fn decide(&mut self, _world: &World, state: &State) -> Result<Decision, Fault> {
+    fn decide(&mut self, _world: Option<&World>, state: &State) -> Result<Decision, Fault> {
         let mut bytes = [0u8; State::SIZE];
         state.write(&mut bytes);
         let fuel = self.budget.decide;

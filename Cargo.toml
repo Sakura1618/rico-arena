@@ -6,6 +6,7 @@ members = [
     "crates/arena-proto",
     "crates/arena-botrt",
     "crates/arena-replay",
+    "crates/arena-policy",
     "crates/arena-league",
     "crates/arena-batch",
     "crates/arena-check",

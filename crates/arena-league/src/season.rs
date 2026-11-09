@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use arena_botrt::builtin::Builtin;
 use arena_botrt::wasm::{WasmModule, WasmRuntime};
-use arena_botrt::{js, py};
+use arena_botrt::{js, policy, py};
 use arena_botrt::{Bot, Budget, Decision, Fault};
 use arena_core::rng::{mix, Rng};
 use arena_core::world::MAX_TANKS;
@@ -77,7 +77,7 @@ fn default_threads() -> usize {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct BotEntry {
     pub id: String,
-    /// `builtin`, `wasm`, `js` or `python`.
+    /// `builtin`, `policy` (a trained policy, `.policy` file), `wasm`, `js` or `python`.
     pub runtime: String,
     #[serde(default)]
     pub path: String,
@@ -209,7 +209,7 @@ impl Bot for Failed {
     fn start(&mut self, _: &Start) -> Result<Decision, Fault> {
         Err(self.0.clone())
     }
-    fn decide(&mut self, _: &World, _: &State) -> Result<Decision, Fault> {
+    fn decide(&mut self, _: Option<&World>, _: &State) -> Result<Decision, Fault> {
         Err(self.0.clone())
     }
 }
@@ -219,6 +219,7 @@ enum Factory {
     Wasm(WasmModule),
     Js(PathBuf),
     Python(PathBuf, py::PyConfig),
+    Policy(policy::SharedPolicy),
     Missing(String),
 }
 
@@ -314,6 +315,18 @@ fn load_bots(cfg: &SeasonConfig, base: &Path) -> Result<Vec<Loaded>, String> {
                 let config = python_config(cfg, &mut python)?;
                 (Factory::Python(abs, config), sha256(&bytes))
             }
+            "policy" => {
+                let path = base.join(&e.path);
+                let bytes = fs::read(&path).map_err(|err| format!("{}: {err}", path.display()))?;
+                let sha = sha256(&bytes);
+                match policy::load(&bytes) {
+                    Ok(p) => (Factory::Policy(p), sha),
+                    Err(err) => (
+                        Factory::Missing(format!("policy does not load: {err}")),
+                        sha,
+                    ),
+                }
+            }
             "js" => {
                 let path = base.join(&e.path);
                 let bytes = fs::read(&path).map_err(|err| format!("{}: {err}", path.display()))?;
@@ -349,6 +362,7 @@ impl Loaded {
                 }
             }
             Factory::Builtin => Box::new(Builtin::new()),
+            Factory::Policy(p) => Box::new(policy::PolicyRt::new(p.clone())),
             Factory::Wasm(m) => {
                 let budget = Budget {
                     start: cfg.budget_us.start as u64 * cfg.fuel_per_us,
