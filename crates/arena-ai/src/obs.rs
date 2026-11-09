@@ -16,8 +16,7 @@ use arena_core::params::{
 };
 use arena_core::trig::{cos, sin};
 use arena_core::world::{
-    mine, shot, weapon, weapon_ammo, Mode, Phase, World, HOLD, MAX_BULLETS, MAX_CRATES, MAX_MINES,
-    MAX_TANKS,
+    mine, shot, weapon, weapon_ammo, Mode, Phase, World, HOLD, MAX_CRATES, MAX_TANKS,
 };
 
 use crate::los;
@@ -127,6 +126,31 @@ fn weapon_hot(w: u8, out: &mut [f32]) {
     if (1..=weapon::KINDS).contains(&w) {
         out[w as usize - 1] = 1.0;
     }
+}
+
+/// The (up to) `K` items with the smallest keys, ascending, ties by index: the first `K`
+/// of a stable sort by key, without sorting or storing the rest. Items come as (index,
+/// key) in index order. Returns the indices and how many there are.
+fn nearest_k<const K: usize>(items: impl Iterator<Item = (u16, i64)>) -> ([u16; K], usize) {
+    let mut keys = [0i64; K];
+    let mut order = [0u16; K];
+    let mut n = 0;
+    for (i, key) in items {
+        if n == K && keys[K - 1] <= key {
+            continue;
+        }
+        // Later items go after earlier ones with the same key.
+        let mut k = n.min(K - 1);
+        while k > 0 && keys[k - 1] > key {
+            keys[k] = keys[k - 1];
+            order[k] = order[k - 1];
+            k -= 1;
+        }
+        keys[k] = key;
+        order[k] = i;
+        n = (n + 1).min(K);
+    }
+    (order, n)
 }
 
 /// Indices of `n` items sorted by key, ascending, ties by index (insertion sort).
@@ -284,13 +308,11 @@ pub fn encode(world: &World, nav: &mut NavCache, seat: usize, out: &mut [f32]) {
 
     // Projectiles, nearest first (ties by slot).
     let bullets = world.bullets();
-    let mut d2 = [0i64; MAX_BULLETS];
-    for (i, b) in bullets.iter().enumerate() {
+    let (order, nb) = nearest_k::<BULLET_SLOTS>(bullets.iter().enumerate().map(|(i, b)| {
         let (px, py) = ((b.x - me.x) as i64, (b.y - me.y) as i64);
-        d2[i] = px * px + py * py;
-    }
-    let order = nearest::<MAX_BULLETS>(&d2[..bullets.len()]);
-    for (slot, &i) in order[..bullets.len().min(BULLET_SLOTS)].iter().enumerate() {
+        (i as u16, px * px + py * py)
+    }));
+    for (slot, &i) in order[..nb].iter().enumerate() {
         let b = bullets[i as usize];
         let o = &mut out[BULLET_AT + slot * BULLET_DIM..BULLET_AT + (slot + 1) * BULLET_DIM];
         let (px, py) = ((b.x - me.x) as i64, (b.y - me.y) as i64);
@@ -360,20 +382,17 @@ pub fn encode(world: &World, nav: &mut NavCache, seat: usize, out: &mut [f32]) {
     }
 
     // Visible mines, nearest first (ties by slot); hidden ones are not on screen.
-    let mut seen = [0u16; MAX_MINES];
-    let mut md = [0i64; MAX_MINES];
-    let mut nm = 0;
-    for (i, m) in world.mines().iter().enumerate() {
-        if m.visible() {
-            let (dx, dy) = ((m.x - me.x) as i64, (m.y - me.y) as i64);
-            seen[nm] = i as u16;
-            md[nm] = dx * dx + dy * dy;
-            nm += 1;
-        }
-    }
-    let order = nearest::<MAX_MINES>(&md[..nm]);
-    for (slot, &k) in order[..nm.min(MINE_SLOTS)].iter().enumerate() {
-        let m = world.mines()[seen[k as usize] as usize];
+    let visible = world
+        .mines()
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.visible());
+    let (order, nm) = nearest_k::<MINE_SLOTS>(visible.map(|(i, m)| {
+        let (dx, dy) = ((m.x - me.x) as i64, (m.y - me.y) as i64);
+        (i as u16, dx * dx + dy * dy)
+    }));
+    for (slot, &k) in order[..nm].iter().enumerate() {
+        let m = world.mines()[k as usize];
         let o = &mut out[MINE_AT + slot * MINE_DIM..MINE_AT + (slot + 1) * MINE_DIM];
         let (dx, dy) = ((m.x - me.x) as i64, (m.y - me.y) as i64);
         let (f, l) = to_frame(dx, dy, c, s);
@@ -390,6 +409,29 @@ pub fn encode(world: &World, nav: &mut NavCache, seat: usize, out: &mut [f32]) {
 mod tests {
     use super::*;
     use arena_core::{Config, Input};
+
+    #[test]
+    fn nearest_k_is_the_head_of_the_stable_sort() {
+        // Keys with many ties, lengths below, at and far above K.
+        let mut x = 12_345u32;
+        for len in [0usize, 1, 5, 8, 9, 31, 32, 33, 100, 384] {
+            for _ in 0..50 {
+                let keys: [i64; 384] = core::array::from_fn(|_| {
+                    x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                    (x >> 16) as i64 % 7
+                });
+                let keys = &keys[..len];
+                let all = nearest::<384>(keys);
+                let items = keys.iter().enumerate().map(|(i, &k)| (i as u16, k));
+                let (head, n) = nearest_k::<BULLET_SLOTS>(items.clone());
+                assert_eq!(n, len.min(BULLET_SLOTS));
+                assert_eq!(head[..n], all[..n]);
+                let (head, n) = nearest_k::<MINE_SLOTS>(items);
+                assert_eq!(n, len.min(MINE_SLOTS));
+                assert_eq!(head[..n], all[..n]);
+            }
+        }
+    }
 
     #[test]
     fn layout_adds_up() {

@@ -618,6 +618,15 @@ impl World {
                 ns += 1;
             }
         }
+        // Tanks that can be hit; no tank moves or dies until every projectile has moved.
+        let mut targets = [(0u8, 0i32, 0i32, 0u16); MAX_TANKS];
+        let mut nt = 0;
+        for (i, t) in self.tanks().iter().enumerate() {
+            if t.alive {
+                targets[nt] = (i as u8, t.x, t.y, t.angle);
+                nt += 1;
+            }
+        }
         let mut gone = [false; MAX_BULLETS];
         for (k, gone_k) in gone.iter_mut().enumerate().take(self.nb) {
             let mut b = self.bullets[k];
@@ -641,8 +650,20 @@ impl World {
             b.vx = v.0;
             b.vy = v.1;
             b.life -= 1;
-            let skip = if b.armed { None } else { Some(b.owner) };
-            let (hit, absorbed) = self.first_hit(&path, skip, radius, &outside[..no]);
+            let (hit, absorbed) = if b.armed {
+                geom::first_hit_r(&path, &targets[..nt], radius, &outside[..no])
+            } else {
+                // A projectile that is not armed yet passes through its own tank.
+                let mut others = [(0u8, 0i32, 0i32, 0u16); MAX_TANKS];
+                let mut n = 0;
+                for &t in &targets[..nt] {
+                    if t.0 != b.owner {
+                        others[n] = t;
+                        n += 1;
+                    }
+                }
+                geom::first_hit_r(&path, &others[..n], radius, &outside[..no])
+            };
             if hit != 0 {
                 destroyed |= hit;
                 if b.bounced {
@@ -673,26 +694,27 @@ impl World {
         }
         let mut kept = 0;
         for (k, &g) in gone.iter().enumerate().take(self.nb) {
-            if !g {
-                self.bullets[kept] = self.bullets[k];
-                kept += 1;
+            if g {
+                continue;
             }
+            if kept != k {
+                self.bullets[kept] = self.bullets[k];
+            }
+            let b = &mut self.bullets[kept];
+            if !b.armed {
+                // Armed once clear of the shooter by more than it can move in a tick.
+                let o = self.tanks[b.owner as usize];
+                let reach = shot_radius(b.kind) + ARM_CLEARANCE;
+                let near = o.alive && geom::circle_near_tank(b.x, b.y, o.x, o.y, o.angle, reach);
+                b.armed = !near;
+            }
+            kept += 1;
         }
         // Free slots are kept zeroed so that equal states compare equal.
         for slot in &mut self.bullets[kept..self.nb] {
             *slot = Bullet::default();
         }
         self.nb = kept;
-        for k in 0..self.nb {
-            let b = self.bullets[k];
-            if !b.armed {
-                // Armed once clear of the shooter by more than it can move in a tick.
-                let o = self.tanks[b.owner as usize];
-                let reach = shot_radius(b.kind) + ARM_CLEARANCE;
-                let near = o.alive && geom::circle_near_tank(b.x, b.y, o.x, o.y, o.angle, reach);
-                self.bullets[k].armed = !near;
-            }
-        }
         self.events.destroyed = destroyed;
         self.events.killers = killers;
 

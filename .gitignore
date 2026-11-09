@@ -20,4 +20,5 @@ web/app/dist/
 web/app/dist-single/
 web/app/src/generated/
 web/app/e2e/out/
-data/
+# local server data (arena-server --data), only at the repository root
+/data/

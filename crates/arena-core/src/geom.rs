@@ -192,10 +192,10 @@ fn region(map: &Map, x: i32, y: i32, extra: i64) -> crate::map::WallList {
 pub fn tank_overlaps_walls(map: &Map, x: i32, y: i32, angle: u16) -> bool {
     let parts = tank_parts(x, y, angle);
     let walls = region(map, x, y, 0);
-    walls
-        .as_slice()
+    let hit = walls
         .iter()
-        .any(|w| parts.iter().any(|p| obb_box_overlap(p, w)))
+        .any(|w| parts.iter().any(|p| obb_box_overlap(p, &w)));
+    hit
 }
 
 /// How far (0 ..= dist) a tank can move along the unit axis `(dx, dy)` before its first
@@ -207,9 +207,9 @@ pub fn sweep(map: &Map, x: i32, y: i32, angle: u16, dx: i64, dy: i64, dist: i64)
     let parts = tank_parts(x, y, angle);
     let walls = region(map, x, y, dist);
     let mut allowed = dist as i128;
-    for w in walls.as_slice() {
+    for w in walls.iter() {
         for p in &parts {
-            if let Some((lo, hi)) = obb_box_range(p, w, dx, dy) {
+            if let Some((lo, hi)) = obb_box_range(p, &w, dx, dy) {
                 if hi < 0 || lo > allowed {
                     continue;
                 }
@@ -229,16 +229,16 @@ pub fn rotation_push(map: &Map, x: i32, y: i32, angle: u16) -> Option<(i32, i32)
     let dirs = [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)];
     let mut need = [0i128; 4];
     let mut any = false;
-    for w in walls.as_slice() {
+    for w in walls.iter() {
         for p in &parts {
-            if !obb_box_overlap(p, w) {
+            if !obb_box_overlap(p, &w) {
                 continue;
             }
             any = true;
             let mut exit = [i128::MAX; 4];
             for (k, &(dx, dy)) in dirs.iter().enumerate() {
                 // The pair overlaps at t = 0, so the range contains 0.
-                if let Some((_, hi)) = obb_box_range(p, w, dx, dy) {
+                if let Some((_, hi)) = obb_box_range(p, &w, dx, dy) {
                     exit[k] = hi + 1;
                 }
             }
@@ -494,7 +494,7 @@ pub fn trace_r(
         // box at the same instant was hit on a face.
         let mut best: Option<Frac> = None;
         let (mut face_x, mut face_y, mut corner) = (false, false, false);
-        for w in walls.as_slice() {
+        for w in walls.iter() {
             if let Some((t, fx, fy)) = box_entry(px, py, rx, ry, &w.inflate(r)) {
                 match best {
                     Some(b) if b.lt(t) => continue,
@@ -562,7 +562,7 @@ pub fn sweep_point(map: &Map, x: i32, y: i32, dx: i32, dy: i32, radius: i32) -> 
         py.max(ey) + r,
     );
     let mut best: Option<Frac> = None;
-    for w in walls.as_slice() {
+    for w in walls.iter() {
         if let Some((t, _, _)) = box_entry(px, py, dx, dy, &w.inflate(r)) {
             if best.is_none_or(|b| t.lt(b)) {
                 best = Some(t);

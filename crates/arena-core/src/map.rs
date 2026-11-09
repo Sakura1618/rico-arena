@@ -23,28 +23,53 @@ pub struct Map {
     pub vwall: [u32; MAX_ROWS as usize],
 }
 
-/// Wall boxes near a region. Capacity is far above what a tank-sized region can touch.
+/// Walls near a region. Capacity is far above what a tank-sized region can touch.
+///
+/// Walls are kept as small codes (vertical << 10 | line or row << 5 | column or line) and
+/// turned into boxes when iterated: the list is built for every tank sweep and every
+/// projectile segment, so it stays small enough to set up and hand back cheaply.
 pub struct WallList {
-    pub boxes: [Aabb; 24],
-    pub len: usize,
+    codes: [u16; 24],
+    len: u8,
 }
 
 impl WallList {
     fn new() -> WallList {
         WallList {
-            boxes: [Aabb::ZERO; 24],
+            codes: [0; 24],
             len: 0,
         }
     }
 
-    fn push(&mut self, b: Aabb) {
-        assert!(self.len < self.boxes.len(), "wall query region too large");
-        self.boxes[self.len] = b;
+    #[inline]
+    fn push(&mut self, vertical: bool, r: i32, c: i32) {
+        assert!(
+            (self.len as usize) < self.codes.len(),
+            "wall query region too large"
+        );
+        self.codes[self.len as usize] = ((vertical as i32) << 10 | r << 5 | c) as u16;
         self.len += 1;
     }
 
-    pub fn as_slice(&self) -> &[Aabb] {
-        &self.boxes[..self.len]
+    pub fn len(&self) -> usize {
+        self.len as usize
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// The wall boxes, in the order they were found.
+    #[inline]
+    pub fn iter(&self) -> impl Iterator<Item = Aabb> + '_ {
+        self.codes[..self.len as usize].iter().map(|&code| {
+            let (r, c) = ((code >> 5 & 31) as i32, (code & 31) as i32);
+            if code >> 10 != 0 {
+                vwall_box(r, c)
+            } else {
+                hwall_box(r, c)
+            }
+        })
     }
 }
 
@@ -156,6 +181,7 @@ impl Map {
 
     /// Walls whose box may touch the closed region [x0, x1] x [y0, y1] (conservative: a
     /// few extra boxes are fine, missing one is not).
+    #[inline]
     pub fn walls_in(&self, x0: i64, x1: i64, y0: i64, y1: i64) -> WallList {
         let mut out = WallList::new();
         let cell = CELL as i64;
@@ -168,7 +194,7 @@ impl Map {
         for r in r_lo..=r_hi {
             for c in c_lo..=c_hi {
                 if self.hwall(r as i32, c as i32) {
-                    out.push(hwall_box(r as i32, c as i32));
+                    out.push(false, r as i32, c as i32);
                 }
             }
         }
@@ -180,7 +206,7 @@ impl Map {
         for r in r_lo..=r_hi {
             for c in c_lo..=c_hi {
                 if self.vwall(r as i32, c as i32) {
-                    out.push(vwall_box(r as i32, c as i32));
+                    out.push(true, r as i32, c as i32);
                 }
             }
         }
