@@ -16,9 +16,13 @@ if (!a || !b) {
 const problems = [];
 const read = (dir, f) => readFileSync(join(dir, f));
 
-// Wall-clock fields, wherever they appear in a JSON text.
-const WALL = /"(wall_us_total|wall_us_max|wall_us_mean|seconds)":[-0-9.e+]+,?/g;
-const strip = (text) => text.replace(WALL, '').replace(/,}/g, '}');
+// Wall-clock fields, at any depth of a JSON value; everything else is compared as parsed.
+const WALL = new Set(['wall_us_total', 'wall_us_max', 'wall_us_mean', 'seconds']);
+const drop = (v) =>
+  Array.isArray(v) ? v.map(drop)
+  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => !WALL.has(k)).map(([k, x]) => [k, drop(x)]))
+  : v;
+const strip = (text) => JSON.stringify(drop(JSON.parse(text)));
 
 const ga = read(a, 'games.jsonl').toString().trim().split('\n');
 const gb = read(b, 'games.jsonl').toString().trim().split('\n');

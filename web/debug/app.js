@@ -21,7 +21,7 @@
     barrelHalf: X.arena_param(3), bulletR: X.arena_param(4), wall: X.arena_param(5),
     cell: X.arena_param(6), levels: X.arena_param(12),
   };
-  const SNAP = 257;
+  const SNAP = 325 + 8 * 384; // snapshot layout: crates/arena-wasm/src/lib.rs (kernel v3)
   const hex64 = (v) => BigInt.asUintN(64, BigInt(v)).toString(16).padStart(16, '0');
   $('kver').textContent = X.arena_kernel_version();
   $('rules').textContent = hex64(X.arena_rules_hash());
@@ -94,8 +94,8 @@
       s.tanks.push({ x: v[o], y: v[o + 1], angle: v[o + 2], alive: v[o + 3] === 1, side: v[o + 4], respawn: v[o + 5], score: v[o + 6] });
     }
     for (let k = 0; k < s.nb; k++) {
-      const o = 97 + 8 * k;
-      s.bullets.push({ id: v[o], x: v[o + 1], y: v[o + 2], owner: v[o + 6], armed: v[o + 7] === 1 });
+      const o = 325 + 8 * k;
+      s.bullets.push({ id: v[o], x: v[o + 1], y: v[o + 2], owner: v[o + 6] & 255, armed: ((v[o + 6] >> 8) & 1) === 1 });
     }
     return s;
   }
@@ -149,7 +149,7 @@
       }
       let i = { mv: 0, turn: 0, fire: false };
       if (who === 'p1' || who === 'p2') i = humanInput(who);
-      X.arena_input(seat, i.mv, i.turn, i.fire ? 1 : 0);
+      X.arena_input(seat, i.mv, i.turn, i.fire ? 1 : 0, 0);
     });
     X.arena_step();
     snap = read();

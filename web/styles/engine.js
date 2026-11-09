@@ -33,7 +33,7 @@ const RicoArena = (() => {
     teams: { mode: 2, players: 4 },
     dm4: { mode: 3, players: 4 },
   };
-  const SNAP = 257;
+  const SNAP = 325 + 8 * 384; // snapshot layout: crates/arena-wasm/src/lib.rs (kernel v3)
   const STEP = 1000 / 60;
   const RESULT_HOLD_MS = 1800;
 
@@ -69,8 +69,8 @@ const RicoArena = (() => {
       s.tanks.push({ x: v[o], y: v[o + 1], angle: v[o + 2], alive: v[o + 3] === 1, side: v[o + 4], respawn: v[o + 5], score: v[o + 6] });
     }
     for (let k = 0; k < s.nb; k++) {
-      const o = 97 + 8 * k;
-      s.bullets.push({ id: v[o], x: v[o + 1], y: v[o + 2], vx: v[o + 3], vy: v[o + 4], life: v[o + 5], owner: v[o + 6], armed: v[o + 7] === 1 });
+      const o = 325 + 8 * k;
+      s.bullets.push({ id: v[o], x: v[o + 1], y: v[o + 2], vx: v[o + 3], vy: v[o + 4], life: v[o + 5], owner: v[o + 6] & 255, armed: ((v[o + 6] >> 8) & 1) === 1 });
     }
     return s;
   }
@@ -197,7 +197,7 @@ const RicoArena = (() => {
       match.seats.forEach((who, seat) => {
         if (who === 'bot') { X.arena_bot(seat); return; }
         const i = who === 'p1' || who === 'p2' ? humanInput(who) : { mv: 0, turn: 0, fire: false };
-        X.arena_input(seat, i.mv, i.turn, i.fire ? 1 : 0);
+        X.arena_input(seat, i.mv, i.turn, i.fire ? 1 : 0, 0);
       });
       X.arena_step();
       prev = cur;

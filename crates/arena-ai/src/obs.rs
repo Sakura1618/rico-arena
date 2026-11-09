@@ -433,6 +433,83 @@ mod tests {
         }
     }
 
+    /// Where each v1 dimension sits in v2. Without crates, v2 holds the v1 observation
+    /// bit for bit at these positions (the rest is zero or weapon state), which lets a v1
+    /// policy's weights be carried over to a v2 network.
+    pub(crate) fn v1_position(i: usize) -> usize {
+        use crate::obs_v1 as v1;
+        if i < v1::WALL_AT {
+            i
+        } else if i < v1::TANK_AT {
+            WALL_AT + (i - v1::WALL_AT)
+        } else if i < v1::BULLET_AT {
+            let (slot, d) = (
+                (i - v1::TANK_AT) / v1::TANK_DIM,
+                (i - v1::TANK_AT) % v1::TANK_DIM,
+            );
+            TANK_AT + slot * TANK_DIM + d
+        } else {
+            let (slot, d) = (
+                (i - v1::BULLET_AT) / v1::BULLET_DIM,
+                (i - v1::BULLET_AT) % v1::BULLET_DIM,
+            );
+            BULLET_AT + slot * BULLET_DIM + d
+        }
+    }
+
+    #[test]
+    fn v2_holds_v1_without_crates() {
+        use crate::obs_v1 as v1;
+        let configs = [
+            Config::duel(false),
+            Config::duel(true),
+            Config::free_for_all(false),
+            Config::teams(true),
+            Config::deathmatch(4, false),
+        ];
+        let (mut a, mut b) = ([0f32; v1::OBS_DIM], [0f32; OBS_DIM]);
+        let (mut checked, mut bullets) = (0, 0);
+        for (k, config) in configs.into_iter().enumerate() {
+            let mut w = World::new(config, 40 + k as u64);
+            let (mut nav1, mut nav2) = (NavCache::default(), NavCache::default());
+            let mut policy = arena_core::scenario::RandomPolicy::with_fire_odds(k as u64, 8);
+            for _ in 0..2000 {
+                let inputs: [Input; MAX_TANKS] = policy.inputs(w.players());
+                w.step(&inputs[..w.players()]);
+                if w.is_over() {
+                    break;
+                }
+                for seat in 0..w.players() {
+                    v1::encode(&w, &mut nav1, seat, &mut a);
+                    encode(&w, &mut nav2, seat, &mut b);
+                    for (i, &x) in a.iter().enumerate() {
+                        let j = v1_position(i);
+                        // A bullet's direction: v1 divides by the bullet speed, v2 by its
+                        // length, which differ by the rounding of the integer velocity.
+                        let direction = i >= v1::BULLET_AT
+                            && matches!((i - v1::BULLET_AT) % v1::BULLET_DIM, 3 | 4);
+                        if direction {
+                            assert!((x - b[j]).abs() < 1e-3, "v1[{i}] = {x}, v2[{j}] = {}", b[j]);
+                        } else {
+                            assert_eq!(
+                                x.to_bits(),
+                                b[j].to_bits(),
+                                "v1[{i}] = {x}, v2[{j}] = {}",
+                                b[j]
+                            );
+                        }
+                    }
+                    checked += 1;
+                    bullets += w.bullets().len();
+                }
+            }
+        }
+        assert!(
+            checked > 5000 && bullets > 5000,
+            "{checked} observations, {bullets} bullets"
+        );
+    }
+
     #[test]
     fn layout_adds_up() {
         assert_eq!(WALL_DIM, 161);

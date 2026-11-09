@@ -122,7 +122,9 @@ for (const theme of THEMES) {
       const g = window.__game, kinds = new Set(), held = new Set();
       let last = -1, hud = false;
       const t0 = performance.now();
-      while (performance.now() - t0 < 20000) {
+      // stops as soon as weapons were held, fired and shown; 40 s at most
+      const done = () => held.size >= 3 && [...kinds].some((k) => k > 1) && hud;
+      while (performance.now() - t0 < 40000 && !done()) {
         await new Promise((r) => requestAnimationFrame(r));
         const s = g.lastView.cur;
         if (s.phase === 1 && s.playTicks < 10 && g.match.round !== last) {
@@ -134,7 +136,7 @@ for (const theme of THEMES) {
         if (s.tanks.some((t) => t.shield > 0)) held.add(7);
         hud ||= !!document.querySelector('[data-testid^="arms-"]');
       }
-      return { weapons: g.lastView.cur.weapons, kinds: [...kinds].sort(), held: [...held].sort(), hud, rounds: last + 1 };
+      return { weapons: g.lastView.cur.weapons, kinds: [...kinds].sort(), held: [...held].sort(), hud, rounds: last + 1, seconds: Math.round(performance.now() - t0) / 1000 };
     });
     check(`${theme} play: weapons are picked up, fired and drawn`, arms.weapons && arms.held.length >= 3 && arms.kinds.some((k) => k > 1) && arms.hud, arms);
     await p.screenshot({ path: join(OUT, `${theme}-weapons.png`) });
