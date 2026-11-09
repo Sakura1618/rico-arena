@@ -1,6 +1,7 @@
 // The kernel's browser binding (crates/arena-wasm). Each Kernel is its own module instance
 // with one play world and one replay; the snapshot layout is documented in that crate.
 import wasmUrl from '../generated/arena.wasm?url';
+import { loadBytes } from './bytes';
 
 export interface Exports {
   memory: WebAssembly.Memory;
@@ -107,12 +108,7 @@ const SNAP = 257;
 
 let compiled: Promise<WebAssembly.Module> | null = null;
 function module(): Promise<WebAssembly.Module> {
-  compiled ??= fetch(wasmUrl)
-    .then((r) => {
-      if (!r.ok) throw new Error(`arena.wasm: HTTP ${r.status}`);
-      return r.arrayBuffer();
-    })
-    .then((b) => WebAssembly.compile(b));
+  compiled ??= loadBytes(wasmUrl).then((b) => WebAssembly.compile(b));
   return compiled;
 }
 

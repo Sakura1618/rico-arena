@@ -5,6 +5,7 @@ import { api, type BotInfo } from '../api/client';
 import { sfx } from '../audio/sfx';
 import { BannerView, hudKey, useRenderer } from '../components/stage';
 import policyUrl from '../generated/duel-m3.policy?url';
+import { loadBytes } from '../kernel/bytes';
 import { Game, MODES, seatName, type ModeName, type SeatSpec } from '../kernel/game';
 import { scores, type View } from '../kernel/geometry';
 import { gamepads, installKeyboard, touchOnly, virtualPad } from '../kernel/input';
@@ -28,9 +29,7 @@ const BUILTIN_CHOICES: Choice[] = [
 
 let bundledPolicy: Promise<Uint8Array> | null = null;
 const loadBundledPolicy = () =>
-  (bundledPolicy ??= fetch(policyUrl)
-    .then((r) => r.arrayBuffer())
-    .then((b) => new Uint8Array(b)));
+  (bundledPolicy ??= loadBytes(policyUrl));
 
 async function toSpec(id: string, bots: BotInfo[]): Promise<SeatSpec> {
   if (id === 'p1' || id === 'p2') return { kind: 'human', who: id };
@@ -284,7 +283,7 @@ export function Play() {
                   >
                     回放
                   </button>
-                  <button className="ghost" onClick={() => download(`${r.name}.rep`, r.bytes)}>下载</button>
+                  {!STANDALONE && <button className="ghost" onClick={() => download(`${r.name}.rep`, r.bytes)}>下载</button>}
                 </div>
               ))}
             </div>
