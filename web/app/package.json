@@ -1,0 +1,38 @@
+{
+  "name": "rico-arena-app",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "RicoArena web app: play, replays, league and training monitor (M5).",
+  "scripts": {
+    "wasm": "node ../../scripts/build-app-wasm.mjs",
+    "dev": "npm run wasm && vite",
+    "build": "npm run wasm && tsc --noEmit && vite build",
+    "build:single": "npm run wasm && tsc --noEmit && vite build --mode single",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "node e2e/run.mjs"
+  },
+  "dependencies": {
+    "@fontsource/bungee": "5.3.0",
+    "@fontsource/fredoka": "5.3.0",
+    "@fontsource/ibm-plex-mono": "5.3.0",
+    "@fontsource/ibm-plex-sans-condensed": "5.3.0",
+    "@fontsource/noto-sans-sc": "5.3.1",
+    "@fontsource/silkscreen": "5.3.0",
+    "@fontsource/zcool-kuaile": "5.3.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "uplot": "1.6.31"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.12",
+    "@types/react-dom": "18.3.1",
+    "@vitejs/plugin-react": "4.3.4",
+    "playwright-core": "1.49.1",
+    "typescript": "5.6.3",
+    "vite": "5.4.11",
+    "vite-plugin-singlefile": "2.0.3",
+    "vitest": "2.1.8"
+  }
+}

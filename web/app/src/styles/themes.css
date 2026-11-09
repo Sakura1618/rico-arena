@@ -1,0 +1,123 @@
+/* Three themes (decision 0006): every colour, font, border and radius the shared page
+   structure uses is a token here. Renderer-only tokens (paper, tube, felt, ...) sit beside
+   them. Each theme is a deliberate look of its own, so none follows the OS light/dark
+   setting; each sets color-scheme for its form controls. */
+
+:root,
+:root[data-theme='blueprint'] {
+  --bg: #0a2240;
+  --bg-2: #0c2a4a;
+  --panel: #0f3358;
+  --panel-2: #123c66;
+  --line: rgba(234, 243, 255, 0.28);
+  --line-strong: #eaf3ff;
+  --fg: #eaf3ff;
+  --fg-soft: rgba(234, 243, 255, 0.66);
+  --fg-faint: rgba(234, 243, 255, 0.4);
+  --accent: #ffd166;
+  --accent-fg: #0a2240;
+  --danger: #ff8a7a;
+  --ok: #7cf0c8;
+  --seat-1: #ff8a7a;
+  --seat-2: #ffd166;
+  --seat-3: #7cf0c8;
+  --seat-4: #c7a6ff;
+  --font-display: 'IBM Plex Mono', 'Noto Sans SC', 'Microsoft YaHei', monospace;
+  --font-body: 'IBM Plex Sans Condensed', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'IBM Plex Mono', 'Noto Sans SC', 'Microsoft YaHei', monospace;
+  --radius: 0px;
+  --bw: 1px;
+  --shadow: none;
+  --stage-bg: #123c66;
+  --top-bg: #0c2a4a;
+  --top-fg: #eaf3ff;
+  --top-fg-soft: rgba(234, 243, 255, 0.66);
+  --overlay-ink: #eaf3ff;
+  --paper: #123c66;
+  --paper-deep: #0c2a4a;
+  --ink: #eaf3ff;
+  color-scheme: dark;
+}
+
+:root[data-theme='neon'] {
+  --bg: #0a0720;
+  --bg-2: #120c30;
+  --panel: rgba(21, 14, 56, 0.86);
+  --panel-2: #1b1248;
+  --line: rgba(160, 140, 255, 0.32);
+  --line-strong: #8f7dff;
+  --fg: #f4efff;
+  --fg-soft: rgba(244, 239, 255, 0.64);
+  --fg-faint: rgba(244, 239, 255, 0.38);
+  --accent: #23e6ff;
+  --accent-fg: #06041a;
+  --danger: #ff3c9c;
+  --ok: #5effb3;
+  --seat-1: #23e6ff;
+  --seat-2: #ff3c9c;
+  --seat-3: #ffb23d;
+  --seat-4: #5effb3;
+  --font-display: 'Bungee', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  --font-body: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'Silkscreen', 'Noto Sans SC', 'Microsoft YaHei', monospace;
+  --radius: 10px;
+  --bw: 1px;
+  --shadow: 0 0 0 1px rgba(108, 88, 255, 0.35), 0 0 18px rgba(108, 88, 255, 0.28);
+  --stage-bg: #06041a;
+  --top-bg: #120c30;
+  --top-fg: #f4efff;
+  --top-fg-soft: rgba(244, 239, 255, 0.64);
+  --overlay-ink: #efeaff;
+  --tube: #efeaff;
+  --tube-glow: #6c58ff;
+  color-scheme: dark;
+}
+
+:root[data-theme='diorama'] {
+  --bg: #6e4429;
+  --bg-2: #5c3822;
+  --panel: #d8b585;
+  --panel-2: #e6c99c;
+  --line: rgba(58, 39, 24, 0.3);
+  --line-strong: #3a2718;
+  --fg: #3a2718;
+  --fg-soft: rgba(58, 39, 24, 0.7);
+  --fg-faint: rgba(58, 39, 24, 0.45);
+  --accent: #e0553e;
+  --accent-fg: #fff8ec;
+  --danger: #b4321f;
+  --ok: #2f6862;
+  --seat-1: #e0553e;
+  --seat-2: #3f8ce6;
+  --seat-3: #e9ad2d;
+  --seat-4: #8a4aa7;
+  --font-display: 'Fredoka', 'ZCOOL KuaiLe', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  --font-body: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'Fredoka', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  --radius: 12px;
+  --bw: 2px;
+  --shadow: 0 3px 0 #a9824f, 0 8px 18px rgba(0, 0, 0, 0.28);
+  --stage-bg: #6e4429;
+  --top-bg: #d8b585;
+  --top-fg: #3a2718;
+  --top-fg-soft: rgba(58, 39, 24, 0.7);
+  --overlay-ink: #fff6e6;
+  --felt: #2f6862;
+  color-scheme: light;
+}
+
+/* the table's wood grain behind the diorama */
+:root[data-theme='diorama'] body {
+  background:
+    repeating-linear-gradient(92deg, rgba(0, 0, 0, 0.05) 0 2px, transparent 2px 9px),
+    linear-gradient(180deg, #7a4c2f, #5c3822);
+}
+:root[data-theme='neon'] body {
+  background: radial-gradient(1200px 700px at 30% -10%, #241760 0%, transparent 60%), var(--bg);
+}
+:root[data-theme='blueprint'] body {
+  background:
+    linear-gradient(rgba(234, 243, 255, 0.035) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, rgba(234, 243, 255, 0.035) 1px, transparent 1px) 0 0 / 24px 24px,
+    var(--bg);
+}

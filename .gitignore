@@ -15,3 +15,9 @@ runs/
 .pytest_cache/
 *.egg-info/
 sdk/cpp/build/
+web/app/node_modules/
+web/app/dist/
+web/app/dist-single/
+web/app/src/generated/
+web/app/e2e/out/
+data/

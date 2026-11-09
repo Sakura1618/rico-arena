@@ -1,0 +1,184 @@
+// End-to-end checks of the web app in the installed Chrome (playwright-core, no browser
+// download). Every check runs under all three themes and screenshots each page.
+//
+//   node e2e/run.mjs [--base http://127.0.0.1:8770] [--out e2e/out] [--only play,replay,league,training,phone]
+//
+// Without a server at --base (the app served as static files) the league and training
+// checks are skipped. Exit code 1 when any check fails. Results: <out>/results.json.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { chromium } from 'playwright-core';
+
+const arg = (name, dflt) => {
+  const i = process.argv.indexOf(name);
+  return i > 0 ? process.argv[i + 1] : dflt;
+};
+const BASE = arg('--base', 'http://127.0.0.1:8770');
+const OUT = arg('--out', 'e2e/out');
+const ONLY = (arg('--only', 'play,replay,league,training,phone') || '').split(',');
+const THEMES = (arg('--themes', 'blueprint,neon,diorama') || '').split(',');
+mkdirSync(OUT, { recursive: true });
+
+const results = [];
+let failed = 0;
+function check(name, ok, detail) {
+  results.push({ name, ok: !!ok, detail });
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail !== undefined ? ` — ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`);
+}
+
+const browser = await chromium.launch({
+  channel: 'chrome',
+  headless: true,
+  args: ['--autoplay-policy=no-user-gesture-required', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'],
+});
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+const errors = [];
+async function page(theme) {
+  const p = await context.newPage();
+  p.on('pageerror', (e) => errors.push(`${theme}: ${e.message}`));
+  p.on('console', (m) => {
+    if (m.type() === 'error' && !/Failed to load resource|ERR_CONNECTION_REFUSED|WebSocket/.test(m.text())) errors.push(`${theme}: ${m.text()}`);
+  });
+  await p.addInitScript((t) => localStorage.setItem('rico-arena', JSON.stringify({ theme: t })), theme);
+  return p;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const hasServer = await fetch(`${BASE}/api/info`).then((r) => r.ok).catch(() => false);
+console.log(`base ${BASE}, server ${hasServer ? 'up' : 'absent'}`);
+
+for (const theme of THEMES) {
+  // ---- 真人对战: four bots, stable 60 frames, interpolation on fast screens ----
+  if (ONLY.includes('play')) {
+    const p = await page(theme);
+    await p.goto(`${BASE}/#play`);
+    await p.waitForFunction(() => window.__game, null, { timeout: 15000 });
+    await p.selectOption('#mode', 'ffa');
+    for (let s = 0; s < 4; s++) await p.selectOption(`select[data-seat="${s}"]`, 'builtin');
+    await p.waitForFunction(() => window.__game.lastView && window.__game.lastView.cur.phase === 1, null, { timeout: 15000 });
+    const theme0 = await p.evaluate(() => document.documentElement.dataset.theme);
+    check(`${theme} play: theme applied`, theme0 === theme, theme0);
+    await sleep(2000); // steady state: fonts and caches warm
+    await p.evaluate(() => { window.__game.frameTimes.length = 0; });
+    await sleep(6000);
+    const fr = await p.evaluate(() => {
+      const t = window.__game.frameTimes.slice(1);
+      const s = [...t].sort((a, b) => a - b);
+      const mean = t.reduce((a, b) => a + b, 0) / t.length;
+      const v = window.__game.lastView;
+      return { frames: t.length, fps: 1000 / mean, p99: s[Math.floor(s.length * 0.99)], over33: t.filter((x) => x > 33.4).length, tick: v.cur.tick, players: v.cur.players };
+    });
+    check(`${theme} play: 4 tanks, at least 60 fps`, fr.players === 4 && fr.fps >= 59, fr);
+    check(`${theme} play: no frame longer than two 60 Hz frames`, fr.over33 === 0, fr);
+    // interpolation: between ticks the drawn position moves smoothly (alpha strictly between 0 and 1 on some frames)
+    const alphas = await p.evaluate(async () => {
+      const seen = [];
+      for (let i = 0; i < 60; i++) {
+        await new Promise((r) => requestAnimationFrame(r));
+        seen.push(window.__game.lastView.alpha);
+      }
+      return seen;
+    });
+    const mid = alphas.filter((a) => a > 0.05 && a < 0.95).length;
+    check(`${theme} play: frames between ticks are interpolated`, mid > 0, { framesBetweenTicks: mid, of: alphas.length });
+    // theme switch keeps the game going
+    const before = await p.evaluate(() => window.__game.lastView.cur.tick);
+    await p.keyboard.press('KeyT');
+    await sleep(500);
+    const after = await p.evaluate(() => ({ tick: window.__game.lastView.cur.tick, theme: document.documentElement.dataset.theme }));
+    check(`${theme} play: T switches theme, game continues`, after.theme !== theme && after.tick > before, after);
+    await p.keyboard.press('KeyT');
+    await p.keyboard.press('KeyT');
+    await sleep(300);
+    await p.screenshot({ path: join(OUT, `${theme}-play.png`) });
+    // keyboard control of a human seat
+    await p.selectOption('#mode', 'duel');
+    await p.selectOption('select[data-seat="0"]', 'p1');
+    await p.waitForFunction(() => window.__game.lastView && window.__game.lastView.cur.phase === 1 && window.__game.lastView.cur.players === 2, null, { timeout: 15000 });
+    const a = await p.evaluate(() => ({ ...window.__game.lastView.cur.tanks[0] }));
+    await p.keyboard.down('KeyW');
+    await sleep(500);
+    await p.keyboard.up('KeyW');
+    await p.keyboard.down('KeyD');
+    await sleep(250);
+    await p.keyboard.up('KeyD');
+    const b = await p.evaluate(() => ({ ...window.__game.lastView.cur.tanks[0], cell: window.__game.k.P.cell }));
+    check(`${theme} play: keyboard drives 1P`, Math.hypot(b.x - a.x, b.y - a.y) > b.cell * 0.05 && b.angle !== a.angle, { moved: (Math.hypot(b.x - a.x, b.y - a.y) / b.cell).toFixed(2), turned: b.angle - a.angle });
+    await p.close();
+  }
+
+  // ---- 观战与回放: a 3,600+ tick replay dragged anywhere within 50 ms ----
+  if (ONLY.includes('replay')) {
+    const p = await page(theme);
+    await p.goto(`${BASE}/#replay`);
+    await p.waitForFunction(() => window.__replay, null, { timeout: 15000 });
+    await p.click('#sample');
+    await p.waitForFunction(() => window.__replay.player.meta, null, { timeout: 20000 });
+    const meta = await p.evaluate(() => window.__replay.player.meta);
+    check(`${theme} replay: sample is a long game`, meta.end >= 3600, { end: meta.end, format: meta.format });
+    // drag along the real timeline, then random jumps
+    const box = await p.locator('[data-testid="timeline"]').boundingBox();
+    await p.mouse.move(box.x + 2, box.y + box.height / 2);
+    await p.mouse.down();
+    for (let i = 0; i <= 40; i++) await p.mouse.move(box.x + 2 + ((box.width - 4) * i) / 40, box.y + box.height / 2);
+    await p.mouse.up();
+    const drag = await p.evaluate(() => ({ ...window.__replay.stats }));
+    const jumps = await p.evaluate(() => {
+      const r = window.__replay;
+      const end = r.player.end;
+      const t = [];
+      for (let i = 0; i < 300; i++) {
+        const tick = Math.floor(Math.random() * (end + 1));
+        const t0 = performance.now();
+        r.seek(tick);
+        t.push(performance.now() - t0);
+        if (r.player.tick !== tick) return { wrong: tick, got: r.player.tick };
+      }
+      t.sort((a, b) => a - b);
+      return { n: t.length, median: t[t.length >> 1], p99: t[Math.floor(t.length * 0.99)], max: t[t.length - 1] };
+    });
+    check(`${theme} replay: timeline drag responds within 50 ms`, drag.n > 10 && drag.max <= 50, drag);
+    check(`${theme} replay: 300 random seeks within 50 ms`, !jumps.wrong && jumps.max <= 50, jumps);
+    await p.click('[data-testid="verify"]');
+    const verdict = await p.textContent('[data-testid="verdict"]');
+    check(`${theme} replay: re-simulation matches every hash`, verdict.startsWith('通过'), verdict);
+    await p.check('[data-testid="debug-toggle"]');
+    await p.evaluate(() => window.__replay.seek(Math.floor(window.__replay.player.end * 0.4)));
+    await sleep(200);
+    await p.screenshot({ path: join(OUT, `${theme}-replay.png`) });
+    // playback runs
+    await p.click('#play-toggle');
+    const t1 = await p.evaluate(() => window.__replay.player.tick);
+    await sleep(1000);
+    const t2 = await p.evaluate(() => window.__replay.player.tick);
+    check(`${theme} replay: plays at about 60 tick/s`, t2 - t1 >= 50 && t2 - t1 <= 75, { ticks: t2 - t1 });
+    await p.close();
+  }
+}
+
+// ---- phone width: no horizontal scroll on any page ----
+if (ONLY.includes('phone')) {
+  const phone = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  for (const theme of THEMES) {
+    const p = await phone.newPage();
+    p.on('pageerror', (e) => errors.push(`phone ${theme}: ${e.message}`));
+    await p.addInitScript((t) => localStorage.setItem('rico-arena', JSON.stringify({ theme: t })), theme);
+    for (const route of ['play', 'replay', 'league', 'training']) {
+      await p.goto(`${BASE}/#${route}`);
+      await sleep(900);
+      const w = await p.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+      check(`${theme} phone ${route}: no horizontal scroll`, w.scroll <= w.client, w);
+      await p.screenshot({ path: join(OUT, `${theme}-phone-${route}.png`) });
+    }
+    await p.close();
+  }
+  await phone.close();
+}
+
+if (!hasServer && (ONLY.includes('league') || ONLY.includes('training'))) console.log('skip league and training: no server');
+
+check('no page errors', errors.length === 0, errors.slice(0, 10));
+writeFileSync(join(OUT, 'results.json'), JSON.stringify({ base: BASE, server: hasServer, results, errors }, null, 2));
+await browser.close();
+console.log(`${results.length - failed}/${results.length} checks passed`);
+process.exit(failed ? 1 : 0);
