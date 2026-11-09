@@ -102,7 +102,7 @@ JavaScript 运行时第一次使用前要装依赖：`npm ci --prefix runtime/js
 
 ## 训练出的策略
 
-强化学习训练出的策略以 `.policy` 文件参赛（运行时 `policy`，格式见 `crates/arena-policy`）。训练保存检查点时同时写出同名 `.policy`；旧的检查点用 `python -m rico_arena.train.export <checkpoint.pt>` 转换。策略和内置 bot 一样在宿主进程里运行、读真实世界状态（与协议消息同一份信息），每个头取概率最大的动作，不计算力。`models/duel-m6.policy` 是 M6 的强基线策略（观测 v2，带武器训练），对会用武器的内置 bot v2 取最大概率动作时胜约 66%、负约 13%，网页“本地对战”内置的就是它；`models/duel-m3.policy` 是 M3 的策略（观测 v1，不认识武器），对不带武器的内置 bot v1 胜率约 89%～91%，第一赛季里作为参照参赛。
+强化学习训练出的策略以 `.policy` 文件参赛（运行时 `policy`，格式见 `crates/arena-policy`）。训练保存检查点时同时写出同名 `.policy`；旧的检查点用 `python -m rico_arena.train.export <checkpoint.pt>` 转换。策略和内置 bot 一样在宿主进程里运行、读真实世界状态（与协议消息同一份信息），每个头取概率最大的动作，不计算力。`models/duel-m6.policy` 是 M6 的强基线策略（观测 v2，带武器训练），对会用武器的内置 bot v2 取最大概率动作时胜约 91%，网页“本地对战”内置的就是它；`models/duel-m3.policy` 是 M3 的策略（观测 v1，不认识武器），对不带武器的内置 bot v1 胜率约 89%～91%，第一赛季里作为参照参赛。
 
 ## 在网页里用
 

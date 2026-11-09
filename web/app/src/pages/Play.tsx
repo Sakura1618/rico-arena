@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, type BotInfo } from '../api/client';
 import { sfx } from '../audio/sfx';
 import { armsText, BannerView, hudKey, useRenderer } from '../components/stage';
-import policyUrl from '../generated/duel-m3.policy?url';
+import policyUrl from '../generated/duel-m6.policy?url';
 import { loadBytes } from '../kernel/bytes';
 import { Game, MODES, seatName, type ModeName, type SeatSpec } from '../kernel/game';
 import { scores, type View } from '../kernel/geometry';
@@ -23,7 +23,7 @@ const BUILTIN_CHOICES: Choice[] = [
   { id: 'p1', label: '玩家 1（WASD 空格 / 手柄 1）', group: '真人' },
   { id: 'p2', label: '玩家 2（方向键 回车 / 手柄 2）', group: '真人' },
   { id: 'builtin', label: '内置 bot', group: '电脑' },
-  { id: 'policy:duel-m3', label: '强化学习策略 duel-m3', group: '电脑' },
+  { id: 'policy:duel-m6', label: '强化学习策略 duel-m6', group: '电脑' },
   { id: 'idle', label: '不动', group: '电脑' },
 ];
 
@@ -35,7 +35,7 @@ async function toSpec(id: string, bots: BotInfo[]): Promise<SeatSpec> {
   if (id === 'p1' || id === 'p2') return { kind: 'human', who: id };
   if (id === 'builtin') return { kind: 'builtin' };
   if (id === 'idle') return { kind: 'idle' };
-  if (id === 'policy:duel-m3') return { kind: 'policy', name: 'duel-m3', bytes: await loadBundledPolicy() };
+  if (id === 'policy:duel-m6') return { kind: 'policy', name: 'duel-m6', bytes: await loadBundledPolicy() };
   if (id.startsWith('server:')) {
     const bot = id.slice(7);
     const list = bots.length ? bots : await api.bots().catch(() => [] as BotInfo[]);
@@ -70,7 +70,8 @@ export function Play() {
   const [mode, setMode] = useState<ModeName>(handed?.mode ?? ((recalled.mode as ModeName) in MODES ? (recalled.mode as ModeName) : 'duel'));
   const [seats, setSeats] = useState<string[]>(() => {
     if (handed) return handed.seats;
-    const saved = recalled.seats as string[] | undefined;
+    // the bundled policy was duel-m3 before M6
+    const saved = (recalled.seats as string[] | undefined)?.map((s) => (s === 'policy:duel-m3' ? 'policy:duel-m6' : s));
     return saved && saved.length === MODES[mode].players ? saved : defaultSeats(mode);
   });
   const [weapons, setWeapons] = useState<boolean>(handed?.weapons ?? (recalled.weapons as boolean | undefined) ?? true);
