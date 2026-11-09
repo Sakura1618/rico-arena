@@ -3,8 +3,10 @@
 //! and the browser (`arena-wasm`) load it here and act without PyTorch.
 //!
 //! The network is the trainer's `Policy`: an MLP trunk of `layers` ReLU layers of width
-//! `hidden` over observation v1 (`arena_ai::obs`), then one linear layer of logits split
-//! into move, turn and fire heads. The bot takes the most likely choice of each head.
+//! `hidden` over an observation (version 2, `arena_ai::obs`, or version 1 for policies
+//! trained before weapons, `arena_ai::obs_v1`), then one linear layer of logits split into
+//! move, turn and fire heads. The bot takes the most likely choice of each head; the
+//! trigger is held exactly while it fires.
 //!
 //! File layout (little-endian), format 1:
 //!
@@ -31,7 +33,7 @@ use alloc::vec::Vec;
 
 use arena_ai::bot::decides_now;
 use arena_ai::nav::NavCache;
-use arena_ai::obs::{self, OBS_DIM, OBS_VERSION};
+use arena_ai::{obs, obs_v1};
 use arena_core::params::INPUT_LEVELS;
 use arena_core::world::{Input, World};
 
@@ -94,8 +96,19 @@ pub struct Policy {
     heads: [usize; 3],
     move_bins: Vec<i16>,
     turn_bins: Vec<i16>,
+    /// Observation layout the policy reads: 1 or 2.
+    pub obs_version: u32,
     /// The trainer's description of the checkpoint (JSON text).
     pub meta: String,
+}
+
+/// Width of observation `version`, if this build encodes it.
+pub fn obs_dim(version: u32) -> Option<usize> {
+    match version {
+        1 => Some(obs_v1::OBS_DIM),
+        obs::OBS_VERSION => Some(obs::OBS_DIM),
+        _ => None,
+    }
 }
 
 /// Working memory for [`Policy::act`].
@@ -117,15 +130,16 @@ impl Policy {
             return Err(format!("policy format {format}, expected {FORMAT}"));
         }
         let obs_version = r.u32()?;
-        if obs_version != OBS_VERSION {
+        let Some(want) = obs_dim(obs_version) else {
             return Err(format!(
-                "policy reads observation v{obs_version}; this build encodes v{OBS_VERSION}"
+                "policy reads observation v{obs_version}; this build encodes v1 and v{}",
+                obs::OBS_VERSION
             ));
-        }
+        };
         let obs_dim = r.u32()? as usize;
-        if obs_dim != OBS_DIM {
+        if obs_dim != want {
             return Err(format!(
-                "policy expects {obs_dim} inputs, observation has {OBS_DIM}"
+                "policy expects {obs_dim} inputs, observation v{obs_version} has {want}"
             ));
         }
         let hidden = r.u32()? as usize;
@@ -175,6 +189,7 @@ impl Policy {
             heads,
             move_bins,
             turn_bins,
+            obs_version,
             meta,
         })
     }
@@ -193,18 +208,25 @@ impl Policy {
         let logits = &s.b[..self.logits.outputs];
         let (m, rest) = logits.split_at(self.heads[0]);
         let (t, f) = rest.split_at(self.heads[1]);
+        let fire = argmax(f) == 1;
         Input {
             mv: self.move_bins[argmax(m)],
             turn: self.turn_bins[argmax(t)],
-            fire: argmax(f) == 1,
+            fire,
+            hold: fire,
         }
     }
 
     /// The action of `seat` in `world`.
     pub fn act(&self, world: &World, nav: &mut NavCache, seat: usize, s: &mut Scratch) -> Input {
         let mut o = core::mem::take(&mut s.obs);
-        o.resize(OBS_DIM, 0.0);
-        obs::encode(world, nav, seat, &mut o);
+        if self.obs_version == 1 {
+            o.resize(obs_v1::OBS_DIM, 0.0);
+            obs_v1::encode(world, nav, seat, &mut o);
+        } else {
+            o.resize(obs::OBS_DIM, 0.0);
+            obs::encode(world, nav, seat, &mut o);
+        }
         let input = self.act_on(&o, s);
         s.obs = o;
         input
@@ -297,8 +319,8 @@ pub fn encode(
     let u = |b: &mut Vec<u8>, v: u32| b.extend_from_slice(&v.to_le_bytes());
     b.extend_from_slice(MAGIC);
     u(&mut b, FORMAT);
-    u(&mut b, OBS_VERSION);
-    u(&mut b, OBS_DIM as u32);
+    u(&mut b, obs::OBS_VERSION);
+    u(&mut b, obs::OBS_DIM as u32);
     u(&mut b, hidden as u32);
     u(&mut b, layers.len() as u32);
     u(&mut b, 3);

@@ -24,7 +24,11 @@ fn sample_state() -> State {
             respawn: 3,
             alive: 1,
             side: i as u8,
-            _pad0: 0,
+            shield: 7,
+            held: [1, 6, 0],
+            ammo: [5, 3, 0],
+            gun: 300,
+            ..Tank::default()
         };
     }
     for (i, b) in s.bullets.iter_mut().enumerate() {
@@ -37,6 +41,9 @@ fn sample_state() -> State {
             life: 600 - i as u16,
             owner: (i % 4) as u8,
             armed: (i % 2) as u8,
+            kind: (i % 7) as u8,
+            heading: 40_000,
+            ..Bullet::default()
         };
     }
     s

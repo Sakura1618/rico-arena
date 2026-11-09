@@ -12,7 +12,7 @@ use arena_replay::Replay;
 /// A bot whose start never returns, and whose decide would drive forward if it were called.
 const STUCK_AT_START: &str = r#"(module
   (memory (export "memory") 1)
-  (func (export "rico_abi") (result i32) i32.const 1)
+  (func (export "rico_abi") (result i32) i32.const 2)
   (func (export "rico_buffer") (result i32) i32.const 1024)
   (func (export "rico_start") (result i32) (loop $l (br $l)) i32.const 0)
   (func (export "rico_decide") (result i32)

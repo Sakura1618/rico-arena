@@ -14,7 +14,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
-fn config(mode: &str, players: Option<u8>, symmetric: bool) -> PyResult<Config> {
+fn config(mode: &str, players: Option<u8>, symmetric: bool, weapons: bool) -> PyResult<Config> {
     let c = match mode {
         "duel" => Config::duel(symmetric),
         "ffa" => Config::free_for_all(symmetric),
@@ -25,7 +25,8 @@ fn config(mode: &str, players: Option<u8>, symmetric: bool) -> PyResult<Config> 
                 "unknown mode {mode:?}: use duel, ffa, teams or deathmatch"
             )))
         }
-    };
+    }
+    .with_weapons(weapons);
     if let Some(p) = players {
         if p != c.players {
             return Err(PyValueError::new_err(format!(
@@ -74,7 +75,7 @@ struct BatchEnv {
 #[pymethods]
 impl BatchEnv {
     #[new]
-    #[pyo3(signature = (mode, num_envs, seed=0, symmetric=false, players=None, threads=0))]
+    #[pyo3(signature = (mode, num_envs, seed=0, symmetric=false, players=None, threads=0, weapons=false))]
     fn new(
         mode: &str,
         num_envs: usize,
@@ -82,11 +83,12 @@ impl BatchEnv {
         symmetric: bool,
         players: Option<u8>,
         threads: usize,
+        weapons: bool,
     ) -> PyResult<Self> {
         if num_envs == 0 {
             return Err(PyValueError::new_err("num_envs must be positive"));
         }
-        let c = config(mode, players, symmetric)?;
+        let c = config(mode, players, symmetric, weapons)?;
         Ok(BatchEnv {
             inner: Inner::new(c, num_envs, seed, threads),
             mode: mode.to_string(),
@@ -112,6 +114,11 @@ impl BatchEnv {
     #[getter]
     fn symmetric(&self) -> bool {
         self.inner.config().symmetric
+    }
+    /// Crates and weapons are on (R-CRATE-001).
+    #[getter]
+    fn weapons(&self) -> bool {
+        self.inner.config().weapons
     }
     #[getter]
     fn threads(&self) -> usize {

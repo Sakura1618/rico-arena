@@ -3,9 +3,9 @@
 //! The checks scan every wall of the map instead of the kernel's local wall queries, so a
 //! bug in those queries cannot hide itself.
 
-use crate::geom::{self, obb_box_overlap, tank_parts};
-use crate::params::{BULLET_SPEED, MAX_TANK_STEP};
-use crate::world::{Bullet, Events, Input, World, MAX_TANKS};
+use crate::geom::{obb_box_overlap, tank_parts};
+use crate::params::*;
+use crate::world::{shot, shot_radius, Bullet, Events, Input, Mine, World, MAX_TANKS};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Violation {
@@ -21,6 +21,24 @@ pub enum Violation {
     TankTooFast { seat: u8, dist2: i64 },
     /// A tank or bullet left the arena rectangle.
     OutOfArena,
+    /// R-WPN-009: a mine overlaps a wall.
+    MineInWall { id: u32 },
+    /// R-CRATE-003: a crate is off the arena or two crates share a cell.
+    BadCrate,
+}
+
+/// Nominal speed range (squared length bounds) of a projectile kind, allowing for the
+/// truncation of the direction (R-TANK-008).
+fn speed_bounds(kind: u8) -> (i64, i64) {
+    let (lo, hi) = match kind {
+        shot::PELLET => (SHOTGUN_SPEED[0], SHOTGUN_SPEED[1]),
+        shot::GATLING => (GATLING_SPEED, GATLING_SPEED),
+        shot::LASER => (LASER_SPEED, LASER_SPEED),
+        shot::MISSILE => (MISSILE_SPEED, MISSILE_SPEED),
+        shot::FRAGMENT => (MINE_FRAGMENT_SPEED, MINE_FRAGMENT_SPEED),
+        _ => (BULLET_SPEED, BULLET_SPEED),
+    };
+    ((lo as i64 - 2).pow(2), (hi as i64 + 1).pow(2))
 }
 
 /// End-of-tick invariants of a single state.
@@ -40,20 +58,41 @@ pub fn check_state(w: &World) -> Result<(), Violation> {
             return Err(Violation::TankInWall { seat: i as u8 });
         }
     }
-    let lo = (BULLET_SPEED as i64 - 2).pow(2);
-    let hi = (BULLET_SPEED as i64 + 1).pow(2);
     for b in w.bullets() {
         if b.x <= 0 || b.y <= 0 || b.x >= map.width() || b.y >= map.height() {
             return Err(Violation::OutOfArena);
         }
+        let r = shot_radius(b.kind) as i64;
         let mut bad = false;
-        map.for_each_wall(|wb| bad |= geom::bullet_in_wall(b.x, b.y, &wb));
+        map.for_each_wall(|wb| bad |= wb.inflate(r).contains(b.x as i64, b.y as i64));
         if bad {
             return Err(Violation::BulletInWall { id: b.id });
         }
+        let (lo, hi) = speed_bounds(b.kind);
         let v2 = (b.vx as i64).pow(2) + (b.vy as i64).pow(2);
         if v2 < lo || v2 > hi {
             return Err(Violation::BulletSpeed { id: b.id });
+        }
+    }
+    for m in w.mines() {
+        if m.x <= 0 || m.y <= 0 || m.x >= map.width() || m.y >= map.height() {
+            return Err(Violation::OutOfArena);
+        }
+        let mut bad = false;
+        map.for_each_wall(|wb| {
+            bad |= wb
+                .inflate(MINE_RADIUS as i64)
+                .contains(m.x as i64, m.y as i64)
+        });
+        if bad {
+            return Err(Violation::MineInWall { id: m.id });
+        }
+    }
+    let crates = w.crates();
+    for (k, c) in crates.iter().enumerate() {
+        let same = crates[..k].iter().any(|o| (o.col, o.row) == (c.col, c.row));
+        if !map.cell(c.col as i32, c.row as i32) || same {
+            return Err(Violation::BadCrate);
         }
     }
     Ok(())
@@ -75,6 +114,9 @@ pub fn check_step(prev: &World, next: &World) -> Result<(), Violation> {
         }
     }
     for b in next.bullets() {
+        if b.kind == shot::MISSILE {
+            continue; // steering turns missiles (R-WPN-008); their speed is checked above
+        }
         if let Some(a) = prev.bullets().iter().find(|a| a.id == b.id) {
             if a.vx.abs() != b.vx.abs() || a.vy.abs() != b.vy.abs() {
                 return Err(Violation::BulletVelocity { id: b.id });
@@ -96,6 +138,16 @@ pub fn mirror_x(w: &World) -> World {
     for b in m.bullets.iter_mut().take(m.nb) {
         b.x = width - b.x;
         b.vx = -b.vx;
+        if b.kind == shot::MISSILE {
+            b.heading = 32_768u16.wrapping_sub(b.heading);
+        }
+    }
+    for k in m.mines.iter_mut().take(m.nm) {
+        k.x = width - k.x;
+    }
+    let cols = w.map.cols as u8;
+    for c in m.crates.iter_mut().take(m.nc) {
+        c.col = cols - 1 - c.col;
     }
     m
 }
@@ -112,6 +164,16 @@ pub fn mirror_y(w: &World) -> World {
     for b in m.bullets.iter_mut().take(m.nb) {
         b.y = height - b.y;
         b.vy = -b.vy;
+        if b.kind == shot::MISSILE {
+            b.heading = b.heading.wrapping_neg();
+        }
+    }
+    for k in m.mines.iter_mut().take(m.nm) {
+        k.y = height - k.y;
+    }
+    let rows = w.map.rows as u8;
+    for c in m.crates.iter_mut().take(m.nc) {
+        c.row = rows - 1 - c.row;
     }
     m
 }
@@ -140,6 +202,9 @@ pub fn permute(w: &World, perm: &[usize; MAX_TANKS]) -> World {
     for b in m.bullets.iter_mut().take(m.nb) {
         b.owner = perm[b.owner as usize] as u8;
     }
+    for k in m.mines.iter_mut().take(m.nm) {
+        k.owner = perm[k.owner as usize] as u8;
+    }
     let e = w.events;
     m.events = Events {
         destroyed: permute_mask(e.destroyed, perm),
@@ -151,6 +216,9 @@ pub fn permute(w: &World, perm: &[usize; MAX_TANKS]) -> World {
                 .map_or(0, |v| permute_mask(e.killers[v], perm))
         }),
         bounce_hits: permute_mask(e.bounce_hits, perm),
+        picked: permute_mask(e.picked, perm),
+        absorbed: permute_mask(e.absorbed, perm),
+        ..e
     };
     m
 }
@@ -166,14 +234,24 @@ pub fn permute_inputs(
     out
 }
 
-/// The state with bullets sorted and their ids cleared: bullets fired in the same tick are
-/// numbered in seat order, so seat permutations renumber them.
+/// The state with bullets and mines sorted and their ids cleared: things created in the
+/// same tick are numbered in seat order (and twin barrels, pellets and fragments in a fixed
+/// order), so seat permutations and mirrors renumber them.
 pub fn normalized(w: &World) -> World {
     let mut m = w.clone();
     for b in m.bullets.iter_mut().take(m.nb) {
         b.id = 0;
     }
-    let key = |b: &Bullet| (b.x, b.y, b.vx, b.vy, b.life, b.owner, b.armed, b.bounced);
+    let key = |b: &Bullet| {
+        (
+            b.x, b.y, b.vx, b.vy, b.life, b.owner, b.kind, b.armed, b.bounced, b.heading,
+        )
+    };
     m.bullets[..w.nb].sort_unstable_by_key(key);
+    for k in m.mines.iter_mut().take(m.nm) {
+        k.id = 0;
+    }
+    let key = |k: &Mine| (k.x, k.y, k.owner, k.state, k.age);
+    m.mines[..w.nm].sort_unstable_by_key(key);
     m
 }

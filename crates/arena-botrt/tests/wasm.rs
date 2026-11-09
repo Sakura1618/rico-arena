@@ -42,7 +42,7 @@ fn decide_at(bot: &mut dyn Bot, w: &World, tick: u32) -> Result<arena_botrt::Dec
 #[test]
 fn a_bot_decides_skips_when_out_of_fuel_and_recovers() {
     let rt = WasmRuntime::new().unwrap();
-    let module = rt.load(bot_wat(1, 1024, "", 1024).as_bytes()).unwrap();
+    let module = rt.load(bot_wat(2, 1024, "", 1024).as_bytes()).unwrap();
     let w = world();
     let mut bot = module.instantiate(BUDGET).unwrap();
     bot.start(&start_message(&w, 0, 99, 1000, 100_000)).unwrap();
@@ -80,20 +80,20 @@ fn faults_are_reported() {
         decide_at(&mut bot, &w, 2).map(|_| ())
     };
     assert!(matches!(
-        run(bot_wat(1, 1024, "unreachable", 0)),
+        run(bot_wat(2, 1024, "unreachable", 0)),
         Err(Fault::Crash(_))
     ));
     assert!(
-        matches!(run(bot_wat(2, 1024, "", 0)), Err(Fault::Protocol(m)) if m.contains("protocol 2"))
+        matches!(run(bot_wat(1, 1024, "", 0)), Err(Fault::Protocol(m)) if m.contains("protocol 1"))
     );
     assert!(
-        matches!(run(bot_wat(1, 65_500, "", 0)), Err(Fault::Protocol(m)) if m.contains("outside memory"))
+        matches!(run(bot_wat(2, 65_500, "", 0)), Err(Fault::Protocol(m)) if m.contains("outside memory"))
     );
-    assert!(matches!(run(bot_wat(1, 1024, "", 2000)), Err(Fault::Illegal(a)) if a.r#move == 2000));
-    let returns_one = bot_wat(1, 1024, "(return (i32.const 1))", 0);
+    assert!(matches!(run(bot_wat(2, 1024, "", 2000)), Err(Fault::Illegal(a)) if a.r#move == 2000));
+    let returns_one = bot_wat(2, 1024, "(return (i32.const 1))", 0);
     assert!(matches!(run(returns_one), Err(Fault::Crash(m)) if m.contains("returned 1")));
     let no_decide = r#"(module (memory (export "memory") 1)
-        (func (export "rico_abi") (result i32) i32.const 1)
+        (func (export "rico_abi") (result i32) i32.const 2)
         (func (export "rico_buffer") (result i32) i32.const 0)
         (func (export "rico_start") (result i32) i32.const 0))"#;
     assert!(matches!(run(no_decide.into()), Err(Fault::Protocol(m)) if m.contains("rico_decide")));
@@ -104,7 +104,7 @@ fn memory_growth_is_capped() {
     // Growing past the limit fails inside the bot (memory.grow returns -1) instead of
     // taking the host's memory; the bot reports it by returning the result.
     let wat = r#"(module (memory (export "memory") 1)
-        (func (export "rico_abi") (result i32) i32.const 1)
+        (func (export "rico_abi") (result i32) i32.const 2)
         (func (export "rico_buffer") (result i32) i32.const 0)
         (func (export "rico_start") (result i32) (memory.grow (i32.const 2000)))
         (func (export "rico_decide") (result i32) i32.const 0))"#;

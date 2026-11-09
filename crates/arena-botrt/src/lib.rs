@@ -85,10 +85,12 @@ pub fn action_input(a: &Action) -> Result<Input, Fault> {
     if !range.contains(&a.r#move) || !range.contains(&a.turn) {
         return Err(Fault::Illegal(*a));
     }
+    // An AI's trigger is held exactly while it fires (R-FIRE-001).
     Ok(Input {
         mv: a.r#move,
         turn: a.turn,
         fire: a.fire != 0,
+        hold: a.fire != 0,
     })
 }
 

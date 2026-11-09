@@ -22,7 +22,7 @@ use arena_core::check::{
     check_state, check_step, mirror_input, mirror_x, mirror_y, normalized, permute, permute_inputs,
 };
 use arena_core::rng::{mix, round_seed};
-use arena_core::scenario::{golden_hash, RandomPolicy, GOLDEN};
+use arena_core::scenario::{golden_hash, seed_crates, RandomPolicy, GOLDEN};
 use arena_core::world::MAX_TANKS;
 use arena_core::{Config, Input, Mode, World, KERNEL_VERSION, RULES_HASH};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -208,6 +208,8 @@ fn fuzz_configs() -> Vec<Config> {
             v.push(Config::deathmatch(p, symmetric));
         }
     }
+    let with: Vec<Config> = v.iter().map(|c| c.with_weapons(true)).collect();
+    v.extend(with);
     v
 }
 
@@ -248,6 +250,8 @@ fn episode(index: u64, base: u64) -> Result<u64, Failure> {
     };
     let run = || -> Result<u64, Failure> {
         let mut w = World::new(config, seed);
+        // Crates next to the tanks; lockstep runs keep them fixed (R-CRATE-006).
+        seed_crates(&mut w, seed, !lockstep);
         check_state(&w).map_err(|v| fail(0, format!("{v:?}")))?;
         let mut mx = mirror_x(&w);
         let mut my = mirror_y(&w);
@@ -265,10 +269,10 @@ fn episode(index: u64, base: u64) -> Result<u64, Failure> {
                 mx.step(&mirrored);
                 my.step(&mirrored);
                 pw.step(&permute_inputs(&inputs, &perm));
-                if mirror_x(&w) != mx {
+                if normalized(&mirror_x(&w)) != normalized(&mx) {
                     return Err(fail(w.tick(), "left-right mirror diverged".into()));
                 }
-                if mirror_y(&w) != my {
+                if normalized(&mirror_y(&w)) != normalized(&my) {
                     return Err(fail(w.tick(), "top-bottom mirror diverged".into()));
                 }
                 if normalized(&permute(&w, &perm)) != normalized(&pw) {

@@ -140,6 +140,7 @@ class Half:
             symmetric=args.symmetric,
             threads=args.threads,
             reward=args.reward,
+            weapons=args.weapons,
             buffers={
                 "obs": self.obs_t.numpy(),
                 "rewards": self.rew_t.numpy(),
@@ -380,7 +381,9 @@ def train(args) -> dict:
         if args.eval_every and it % args.eval_every == 0:
             from .evaluate import play_vs_bot
 
-            ev = play_vs_bot(policy, device, args.mode, rounds=args.eval_rounds, envs=512, seed=10_000 + it)
+            ev = play_vs_bot(
+                policy, device, args.mode, rounds=args.eval_rounds, envs=512, seed=10_000 + it, weapons=args.weapons
+            )
             rec["eval_bot"] = {k: ev[k] for k in ("win", "draw", "loss", "rounds")}
             if best is None or ev["win"] > best:
                 best = ev["win"]
@@ -411,6 +414,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--run", default="runs/duel")
     p.add_argument("--mode", default="duel")
     p.add_argument("--symmetric", action="store_true", help="train on center-symmetric maps only")
+    p.add_argument("--weapons", action="store_true", help="crates and weapons on (rulebook v2)")
     p.add_argument("--envs", type=int, default=8192)
     p.add_argument("--threads", type=int, default=0)
     p.add_argument("--async-step", action="store_true", help="two halves; CPU stepping overlaps GPU work")

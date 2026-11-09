@@ -19,7 +19,7 @@ const TOLERANCE = 0.02;
 const SOURCES = new Set(['实测', '推断', '自定']);
 
 // ---- 1. rules ------------------------------------------------------------------------
-const RULEBOOK = 'docs/rulebook/rulebook-v1.md';
+const RULEBOOK = 'docs/rulebook/rulebook-v2.md';
 const ruleText = read(RULEBOOK);
 const rules = new Map();
 const blocks = ruleText.split(/^(?=### )/m).filter((b) => b.startsWith('### '));
@@ -46,29 +46,34 @@ for (const block of blocks) {
 if (rules.size === 0) fail(`${RULEBOOK}: no rules found`);
 
 // ---- 2. calibration data ---------------------------------------------------------------
-const DATA = 'calibration/data/m1-blackbox.json';
-const data = JSON.parse(read(DATA));
+const DATA = ['calibration/data/m1-blackbox.json', 'calibration/data/m6-weapons.json'];
 const stats = new Map();
-for (const [key, q] of Object.entries(data.quantities)) {
-  const values = (q.trials ?? []).map((t) => t.value).filter((v) => typeof v === 'number');
+const quantities = [];
+for (const f of DATA) for (const [key, q] of Object.entries(JSON.parse(read(f)).quantities)) {
+  if (quantities.some(([k]) => k === key)) fail(`${f}: quantity ${key} is defined twice`);
+  quantities.push([key, q]);
+}
+for (const [key, q] of quantities) {
+  const values = (q.trials ?? []).map((t) => (typeof t === 'number' ? t : t.value)).filter((v) => typeof v === 'number');
   if (!values.length) continue;
   const mean = values.reduce((a, b) => a + b, 0) / values.length;
   const dev = mean === 0 ? 0 : Math.max(...values.map((v) => Math.abs(v - mean) / Math.abs(mean)));
   stats.set(key, { n: values.length, mean, dev, base: q.base === true, unit: q.unit });
   if (q.base === true) {
-    if (values.length < 3) fail(`${DATA}: base quantity ${key} has ${values.length} trials, needs at least 3`);
-    if (dev > TOLERANCE) fail(`${DATA}: base quantity ${key} deviates ${(dev * 100).toFixed(2)}% from its mean`);
+    if (values.length < 3) fail(`calibration data: base quantity ${key} has ${values.length} trials, needs at least 3`);
+    if (dev > TOLERANCE) fail(`calibration data: base quantity ${key} deviates ${(dev * 100).toFixed(2)}% from its mean`);
   }
 }
 
 // ---- 3. parameters --------------------------------------------------------------------
-const PARAMS = 'docs/rulebook/params-v1.json';
+const PARAMS = 'docs/rulebook/params-v2.json';
 const pdoc = JSON.parse(read(PARAMS));
 const U = pdoc.units;
 const toKernel = {
   u: (v) => v * U.cell_units,
   'u/tick': (v) => (v * U.cell_units) / U.tick_hz,
   'au/tick': (v) => (v * U.angle_units) / (2 * Math.PI) / U.tick_hz,
+  au: (v) => (v * U.angle_units) / 360,
   tick: (v) => v * U.tick_hz,
   count: (v) => v,
   '1/1024': (v) => v * 1024,
@@ -82,7 +87,7 @@ for (const p of pdoc.params) {
   if (!referenced.has(p.id)) fail(`${p.id}: not referenced by any rule`);
   if (p.source === '实测') {
     const s = stats.get(p.calibration);
-    if (!s) { fail(`${p.id}: calibration key "${p.calibration}" has no trials in ${DATA}`); }
+    if (!s) { fail(`${p.id}: calibration key "${p.calibration}" has no trials in the calibration data`); }
     else if (typeof p.value === 'number') {
       const off = s.mean === 0 ? Math.abs(p.value) : Math.abs(p.value - s.mean) / Math.abs(s.mean);
       if (off > TOLERANCE) fail(`${p.id}: value ${p.value} is ${(off * 100).toFixed(2)}% away from the measured mean ${s.mean.toFixed(5)}`);
@@ -92,11 +97,14 @@ for (const p of pdoc.params) {
   if (p.kernel) {
     const conv = toKernel[p.kernel.unit];
     if (!conv) fail(`${p.id}: unknown kernel unit "${p.kernel.unit}"`);
-    else if (!Number.isInteger(p.kernel.value)) fail(`${p.id}: kernel value must be an integer`);
     else {
-      const want = conv(p.value);
-      const limit = p.kernel.unit === 'count' ? 0 : 0.5 + 1e-9;
-      if (Math.abs(p.kernel.value - want) > limit) fail(`${p.id}: kernel ${p.kernel.value} ${p.kernel.unit} does not round ${p.value} (expected ${want.toFixed(3)})`);
+      const ks = [p.kernel.value].flat(), vs = [p.value].flat();
+      if (ks.length !== vs.length || !ks.every(Number.isInteger)) fail(`${p.id}: kernel value must be an integer, or a range like the value`);
+      else ks.forEach((kv, i) => {
+        const want = conv(vs[i]);
+        const limit = p.kernel.unit === 'count' ? 0 : 0.5 + 1e-9;
+        if (Math.abs(kv - want) > limit) fail(`${p.id}: kernel ${kv} ${p.kernel.unit} does not round ${vs[i]} (expected ${want.toFixed(3)})`);
+      });
     }
   }
 }
@@ -118,8 +126,9 @@ const walk = (dir) => {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     const st = statSync(p);
-    if (st.isDirectory()) { if (!SKIP_DIRS.has(name)) walk(p); continue; }
     const rel = relative(root, p).replaceAll('\\', '/');
+    // data/ is the local server's working directory (gitignored); it holds absolute paths.
+    if (st.isDirectory()) { if (!SKIP_DIRS.has(name) && rel !== 'data') walk(p); continue; }
     if (rel === 'CLAUDE.md' || !TEXT.test(name) || st.size > 2_000_000) continue;
     const lines = readFileSync(p, 'utf8').split('\n');
     lines.forEach((l, i) => { if (NAME.test(l)) fail(`${rel}:${i + 1}: uses the original game's name`); });

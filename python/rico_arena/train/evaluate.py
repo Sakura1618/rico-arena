@@ -40,10 +40,11 @@ def play_vs_bot(
     seed: int = 0,
     symmetric: bool = True,
     greedy: bool = False,
+    weapons: bool = False,
 ) -> dict:
     was_training = policy.training
     policy.eval()
-    env = VecArena(mode, envs, seed=seed, symmetric=symmetric)
+    env = VecArena(mode, envs, seed=seed, symmetric=symmetric, weapons=weapons)
     n = env.players
     rng = np.random.default_rng(seed)
     for k in range(0, envs, n):
@@ -87,6 +88,7 @@ def play_vs_bot(
         "mean_decisions": round(float(np.mean(lengths)), 1),
         "symmetric": symmetric,
         "greedy": greedy,
+        "weapons": weapons,
     }
 
 
@@ -98,13 +100,16 @@ def main():
     p.add_argument("--envs", type=int, default=1000)
     p.add_argument("--seed", type=int, default=20261108)
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    p.add_argument("--weapons", action="store_true", help="crates and weapons on (rulebook v2)")
     args = p.parse_args()
     device = torch.device(args.device)
     policy = load(args.checkpoint, device)
     out = {"checkpoint": args.checkpoint, "versions": versions(), "results": []}
     for symmetric in (True, False):
         for greedy in (False, True):
-            r = play_vs_bot(policy, device, args.mode, args.rounds, args.envs, args.seed, symmetric, greedy)
+            r = play_vs_bot(
+                policy, device, args.mode, args.rounds, args.envs, args.seed, symmetric, greedy, args.weapons
+            )
             out["results"].append(r)
             print(json.dumps(r), flush=True)
     return out

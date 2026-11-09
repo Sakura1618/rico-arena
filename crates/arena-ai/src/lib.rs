@@ -11,7 +11,8 @@ pub mod bot;
 pub mod los;
 pub mod nav;
 pub mod obs;
+pub mod obs_v1;
 pub mod scenario;
 
 /// Version of the AI-facing protocol: observation layout, action encoding, bot roster.
-pub const API_VERSION: u32 = 1;
+pub const API_VERSION: u32 = 2;

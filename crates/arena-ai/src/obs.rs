@@ -1,46 +1,67 @@
-//! Observation encoder, layout version 1. The layout is documented in
-//! `docs/ai/observation-v1.md`; [`LAYOUT`] lists the sections.
+//! Observation encoder, layout version 2: version 1 plus weapons, crates and mines. The
+//! layout is documented in `docs/ai/observation-v2.md`; [`LAYOUT`] lists the sections.
 //!
 //! Positions and directions are given in the observer's own frame: `forward` along its
 //! barrel, `side` 90 degrees clockwise on screen (positive angles turn toward +y). Lengths
 //! are in cells divided by 8 unless noted. Everything is computed in integers and
 //! converted to `f32` on write, so the same state always encodes to the same bits.
+//!
+//! Only what a player sees on screen is encoded (R-AI-003): hidden mines are left out.
 
 use arena_core::params::{
     BULLET_LIFETIME, BULLET_MAX_ALIVE, BULLET_RADIUS, BULLET_SPEED, CELL, DM_DURATION, DM_OVERTIME,
-    DM_RESPAWN_DELAY, END_DELAY, ROUND_TIMEOUT,
+    DM_RESPAWN_DELAY, END_DELAY, GATLING_LIFETIME, GATLING_SPINUP, LASER_FREEZE, LASER_LIFETIME,
+    MINE_FRAGMENT_LIFETIME, MISSILE_LIFETIME, ROUND_TIMEOUT, SHIELD_DURATION, SHOTGUN_COOLDOWN,
+    SHOTGUN_LIFETIME, TWIN_LIFETIME,
 };
 use arena_core::trig::{cos, sin};
-use arena_core::world::{Mode, Phase, World, MAX_BULLETS, MAX_TANKS};
+use arena_core::world::{
+    mine, shot, weapon, weapon_ammo, Mode, Phase, World, HOLD, MAX_BULLETS, MAX_CRATES, MAX_MINES,
+    MAX_TANKS,
+};
 
 use crate::los;
 use crate::nav::{self, NavCache, FAR};
 
-pub const OBS_VERSION: u32 = 1;
+pub const OBS_VERSION: u32 = 2;
 
 /// Radius, in cells, of the wall window around the observer's cell.
 pub const WINDOW: i32 = 3;
 const SPAN: i32 = 2 * WINDOW + 1;
+/// Weapon kinds, one-hot encoded (weapon codes 1..=7).
+const KINDS: usize = weapon::KINDS as usize;
+/// Projectile kinds, one-hot encoded (shot codes 0..=6).
+const SHOTS: usize = 7;
 
-pub const SELF_DIM: usize = 19;
+pub const SELF_DIM: usize = 19 + KINDS + 7;
 pub const WALL_DIM: usize = (2 * (SPAN + 1) * SPAN + SPAN * SPAN) as usize;
 pub const TANK_SLOTS: usize = MAX_TANKS - 1;
-pub const TANK_DIM: usize = 17;
-pub const BULLET_SLOTS: usize = MAX_BULLETS;
-pub const BULLET_DIM: usize = 12;
+pub const TANK_DIM: usize = 17 + KINDS + 1;
+/// The nearest projectiles are encoded; farther ones are left out.
+pub const BULLET_SLOTS: usize = 32;
+pub const BULLET_DIM: usize = 13 + SHOTS;
+pub const CRATE_SLOTS: usize = MAX_CRATES;
+pub const CRATE_DIM: usize = 5 + KINDS;
+/// The nearest visible mines are encoded.
+pub const MINE_SLOTS: usize = 8;
+pub const MINE_DIM: usize = 6;
 
 pub const SELF_AT: usize = 0;
 pub const WALL_AT: usize = SELF_AT + SELF_DIM;
 pub const TANK_AT: usize = WALL_AT + WALL_DIM;
 pub const BULLET_AT: usize = TANK_AT + TANK_SLOTS * TANK_DIM;
-pub const OBS_DIM: usize = BULLET_AT + BULLET_SLOTS * BULLET_DIM;
+pub const CRATE_AT: usize = BULLET_AT + BULLET_SLOTS * BULLET_DIM;
+pub const MINE_AT: usize = CRATE_AT + CRATE_SLOTS * CRATE_DIM;
+pub const OBS_DIM: usize = MINE_AT + MINE_SLOTS * MINE_DIM;
 
 /// Sections as (name, offset, slots, slot width).
-pub const LAYOUT: [(&str, usize, usize, usize); 4] = [
+pub const LAYOUT: [(&str, usize, usize, usize); 6] = [
     ("self", SELF_AT, 1, SELF_DIM),
     ("walls", WALL_AT, 1, WALL_DIM),
     ("tanks", TANK_AT, TANK_SLOTS, TANK_DIM),
     ("bullets", BULLET_AT, BULLET_SLOTS, BULLET_DIM),
+    ("crates", CRATE_AT, CRATE_SLOTS, CRATE_DIM),
+    ("mines", MINE_AT, MINE_SLOTS, MINE_DIM),
 ];
 
 const ONE: i64 = 1 << 20;
@@ -79,12 +100,47 @@ fn bits(word: u32, from: i32, n: i32, out: &mut [f32]) {
     }
 }
 
+/// Normal bullets of `seat` in flight (the 5-bullet cap counts only these, R-FIRE-003).
 fn own_bullets(world: &World, seat: usize) -> i32 {
     world
         .bullets()
         .iter()
-        .filter(|b| b.owner as usize == seat)
+        .filter(|b| b.owner as usize == seat && b.kind == shot::BULLET)
         .count() as i32
+}
+
+fn lifetime(kind: u8) -> i32 {
+    match kind {
+        shot::TWIN => TWIN_LIFETIME,
+        shot::PELLET => SHOTGUN_LIFETIME,
+        shot::GATLING => GATLING_LIFETIME,
+        shot::LASER => LASER_LIFETIME,
+        shot::MISSILE => MISSILE_LIFETIME,
+        shot::FRAGMENT => MINE_FRAGMENT_LIFETIME,
+        _ => BULLET_LIFETIME,
+    }
+}
+
+/// One-hot of a weapon code into `out[..KINDS]` (nothing for no weapon).
+#[inline]
+fn weapon_hot(w: u8, out: &mut [f32]) {
+    if (1..=weapon::KINDS).contains(&w) {
+        out[w as usize - 1] = 1.0;
+    }
+}
+
+/// Indices of `n` items sorted by key, ascending, ties by index (insertion sort).
+fn nearest<const N: usize>(keys: &[i64]) -> [u16; N] {
+    let mut order = [0u16; N];
+    for i in 0..keys.len() {
+        let mut k = i;
+        while k > 0 && keys[order[k - 1] as usize] > keys[i] {
+            order[k] = order[k - 1];
+            k -= 1;
+        }
+        order[k] = i as u16;
+    }
+    order
 }
 
 /// Writes the observation of `seat` into `out` (length [`OBS_DIM`]).
@@ -128,6 +184,18 @@ pub fn encode(world: &World, nav: &mut NavCache, seat: usize, out: &mut [f32]) {
     o[13 + mode as usize] = 1.0;
     o[17] = map.cols as f32 / 16.0;
     o[18] = map.rows as f32 / 16.0;
+    // Weapons (R-WPN-001): the one in use, how many are stored, its uses left, timers.
+    let a = me.arms;
+    weapon_hot(a.head(), &mut o[19..19 + KINDS]);
+    let w = 19 + KINDS;
+    o[w] = a.count() as f32 / HOLD as f32;
+    let full = weapon_ammo(a.head()).max(1);
+    o[w + 1] = a.ammo[0] as f32 / full as f32;
+    o[w + 2] = a.shield as f32 / SHIELD_DURATION as f32;
+    o[w + 3] = a.freeze as f32 / LASER_FREEZE as f32;
+    o[w + 4] = a.cooldown as f32 / SHOTGUN_COOLDOWN as f32;
+    o[w + 5] = (a.gun as i32).min(3 * GATLING_SPINUP) as f32 / (3 * GATLING_SPINUP) as f32;
+    o[w + 6] = flag(world.config().weapons);
 
     // Wall window, world-aligned around the observer's cell: horizontal grid lines, then
     // vertical grid lines, then which cells belong to the arena.
@@ -209,39 +277,37 @@ pub fn encode(world: &World, nav: &mut NavCache, seat: usize, out: &mut [f32]) {
         o[14] = own_bullets(world, j) as f32 / BULLET_MAX_ALIVE as f32;
         o[15] = t.respawn as f32 / DM_RESPAWN_DELAY as f32;
         o[16] = (t.score as f32 / 10.0).clamp(-3.0, 3.0);
+        // Its weapon in use (the turret shows it) and its shield.
+        weapon_hot(t.arms.head(), &mut o[17..17 + KINDS]);
+        o[17 + KINDS] = t.arms.shield as f32 / SHIELD_DURATION as f32;
     }
 
-    // Bullets, nearest first (ties by slot).
+    // Projectiles, nearest first (ties by slot).
     let bullets = world.bullets();
-    let mut order = [0u8; MAX_BULLETS];
     let mut d2 = [0i64; MAX_BULLETS];
     for (i, b) in bullets.iter().enumerate() {
         let (px, py) = ((b.x - me.x) as i64, (b.y - me.y) as i64);
         d2[i] = px * px + py * py;
-        let mut k = i;
-        while k > 0 && d2[order[k - 1] as usize] > d2[i] {
-            order[k] = order[k - 1];
-            k -= 1;
-        }
-        order[k] = i as u8;
     }
-    for (slot, &i) in order[..bullets.len()].iter().enumerate() {
+    let order = nearest::<MAX_BULLETS>(&d2[..bullets.len()]);
+    for (slot, &i) in order[..bullets.len().min(BULLET_SLOTS)].iter().enumerate() {
         let b = bullets[i as usize];
         let o = &mut out[BULLET_AT + slot * BULLET_DIM..BULLET_AT + (slot + 1) * BULLET_DIM];
         let (px, py) = ((b.x - me.x) as i64, (b.y - me.y) as i64);
         let (vx, vy) = (b.vx as i64, b.vy as i64);
         let (f, l) = to_frame(px, py, c, s);
         let (vf, vl) = to_frame(vx, vy, c, s);
+        let speed = len(vx, vy).max(1);
         o[0] = 1.0;
         o[1] = f as f32 * POS;
         o[2] = l as f32 * POS;
-        o[3] = vf as f32 / BULLET_SPEED as f32;
-        o[4] = vl as f32 / BULLET_SPEED as f32;
+        o[3] = vf as f32 / speed as f32;
+        o[4] = vl as f32 / speed as f32;
         let owner = b.owner as usize;
         o[5] = flag(owner == seat);
         o[6] = flag(owner != seat && tanks[owner].side == me.side);
         o[7] = flag(b.armed);
-        o[8] = b.life as f32 / BULLET_LIFETIME as f32;
+        o[8] = b.life as f32 / lifetime(b.kind) as f32;
         // Straight-line closest approach: when (ticks / 60, at most 2 s) and where, relative
         // to the observer in its frame (cells, clamped to 2).
         let vv = vx * vx + vy * vy;
@@ -255,6 +321,68 @@ pub fn encode(world: &World, nav: &mut NavCache, seat: usize, out: &mut [f32]) {
         let (mf, ml) = to_frame(px + vx * t, py + vy * t, c, s);
         o[10] = (mf as f32 * UNIT).clamp(-2.0, 2.0);
         o[11] = (ml as f32 * UNIT).clamp(-2.0, 2.0);
+        // Speed in bullet speeds, scaled down (the laser is 10).
+        o[12] = speed as f32 / BULLET_SPEED as f32 / 4.0;
+        o[13 + b.kind as usize] = 1.0;
+    }
+
+    // Crates, nearest by straight distance (ties by slot).
+    let crates = world.crates();
+    let mut cd = [0i64; MAX_CRATES];
+    for (i, k) in crates.iter().enumerate() {
+        let (x, y) = k.pos();
+        let (dx, dy) = ((x - me.x) as i64, (y - me.y) as i64);
+        cd[i] = dx * dx + dy * dy;
+    }
+    let order = nearest::<MAX_CRATES>(&cd[..crates.len()]);
+    let mut steps_from_here = None;
+    for (slot, &i) in order[..crates.len().min(CRATE_SLOTS)].iter().enumerate() {
+        let k = crates[i as usize];
+        let (x, y) = k.pos();
+        let o = &mut out[CRATE_AT + slot * CRATE_DIM..CRATE_AT + (slot + 1) * CRATE_DIM];
+        let (dx, dy) = ((x - me.x) as i64, (y - me.y) as i64);
+        let (f, l) = to_frame(dx, dy, c, s);
+        o[0] = 1.0;
+        o[1] = f as f32 * POS;
+        o[2] = l as f32 * POS;
+        o[3] = len(dx, dy) as f32 * POS;
+        let steps = steps_from_here.get_or_insert_with(|| {
+            let mut d = [FAR; nav::GRID];
+            nav::bfs(map, here, &mut d);
+            d
+        })[nav::index(k.col as i32, k.row as i32)];
+        o[4] = if steps == FAR {
+            1.0
+        } else {
+            steps as f32 / 16.0
+        };
+        weapon_hot(k.weapon, &mut o[5..5 + KINDS]);
+    }
+
+    // Visible mines, nearest first (ties by slot); hidden ones are not on screen.
+    let mut seen = [0u16; MAX_MINES];
+    let mut md = [0i64; MAX_MINES];
+    let mut nm = 0;
+    for (i, m) in world.mines().iter().enumerate() {
+        if m.visible() {
+            let (dx, dy) = ((m.x - me.x) as i64, (m.y - me.y) as i64);
+            seen[nm] = i as u16;
+            md[nm] = dx * dx + dy * dy;
+            nm += 1;
+        }
+    }
+    let order = nearest::<MAX_MINES>(&md[..nm]);
+    for (slot, &k) in order[..nm.min(MINE_SLOTS)].iter().enumerate() {
+        let m = world.mines()[seen[k as usize] as usize];
+        let o = &mut out[MINE_AT + slot * MINE_DIM..MINE_AT + (slot + 1) * MINE_DIM];
+        let (dx, dy) = ((m.x - me.x) as i64, (m.y - me.y) as i64);
+        let (f, l) = to_frame(dx, dy, c, s);
+        o[0] = 1.0;
+        o[1] = f as f32 * POS;
+        o[2] = l as f32 * POS;
+        o[3] = len(dx, dy) as f32 * POS;
+        o[4] = flag(m.owner as usize == seat);
+        o[5] = flag(m.state == mine::TRIGGERED);
     }
 }
 
@@ -266,7 +394,11 @@ mod tests {
     #[test]
     fn layout_adds_up() {
         assert_eq!(WALL_DIM, 161);
-        assert_eq!(OBS_DIM, 19 + 161 + 3 * 17 + 20 * 12);
+        assert_eq!(
+            OBS_DIM,
+            33 + 161 + 3 * 25 + 32 * 20 + 4 * 12 + 8 * 6,
+            "observation v2 is {OBS_DIM} wide"
+        );
         let mut at = 0;
         for (_, off, slots, width) in LAYOUT {
             assert_eq!(off, at);
@@ -279,15 +411,17 @@ mod tests {
     fn values_stay_in_range_during_play() {
         let configs = [
             Config::duel(false),
-            Config::free_for_all(true),
-            Config::teams(false),
-            Config::deathmatch(3, false),
+            Config::free_for_all(true).with_weapons(true),
+            Config::teams(false).with_weapons(true),
+            Config::deathmatch(3, false).with_weapons(true),
+            Config::duel(false).with_weapons(true),
         ];
         let mut out = [0f32; OBS_DIM];
         for (k, config) in configs.into_iter().enumerate() {
             let mut w = World::new(config, 11 + k as u64);
+            arena_core::scenario::seed_crates(&mut w, k as u64, true);
             let mut nav = NavCache::default();
-            let mut policy = arena_core::scenario::RandomPolicy::new(k as u64);
+            let mut policy = arena_core::scenario::RandomPolicy::with_fire_odds(k as u64, 30);
             for _ in 0..3000 {
                 let inputs: [Input; MAX_TANKS] = policy.inputs(w.players());
                 w.step(&inputs[..w.players()]);

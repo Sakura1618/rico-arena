@@ -8,7 +8,14 @@ use crate::rng::Rng;
 use crate::trig::{cos, sin};
 
 pub const MAX_TANKS: usize = 4;
-pub const MAX_BULLETS: usize = MAX_TANKS * BULLET_MAX_ALIVE as usize;
+/// Projectile slots: normal bullets and weapon projectiles together (R-WPN-003).
+pub const MAX_BULLETS: usize = WEAPON_MAX_PROJECTILES as usize;
+/// Crates on the map at once: the symmetric cap (R-CRATE-003) is the larger one.
+pub const MAX_CRATES: usize = 2 * CRATE_MAX_PAIRS as usize;
+/// Mines on the map at once (R-WPN-009).
+pub const MAX_MINES: usize = WEAPON_MAX_MINES as usize;
+/// Weapons a tank can store (R-WPN-001).
+pub const HOLD: usize = WEAPON_HOLD_MAX as usize;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -25,6 +32,8 @@ pub struct Config {
     pub players: u8,
     /// Center-symmetric map with paired spawns (R-MAP-006).
     pub symmetric: bool,
+    /// Crates and weapons (R-CRATE-001).
+    pub weapons: bool,
 }
 
 impl Config {
@@ -33,6 +42,7 @@ impl Config {
             mode: Mode::Duel,
             players: 2,
             symmetric,
+            weapons: false,
         }
     }
     pub const fn free_for_all(symmetric: bool) -> Config {
@@ -40,6 +50,7 @@ impl Config {
             mode: Mode::FreeForAll,
             players: FFA_PLAYERS as u8,
             symmetric,
+            weapons: false,
         }
     }
     pub const fn teams(symmetric: bool) -> Config {
@@ -47,6 +58,7 @@ impl Config {
             mode: Mode::Teams,
             players: 2 * TEAM_SIZE as u8,
             symmetric,
+            weapons: false,
         }
     }
     pub const fn deathmatch(players: u8, symmetric: bool) -> Config {
@@ -54,7 +66,12 @@ impl Config {
             mode: Mode::Deathmatch,
             players,
             symmetric,
+            weapons: false,
         }
+    }
+    /// The same configuration with crates and weapons switched on or off.
+    pub const fn with_weapons(self, weapons: bool) -> Config {
+        Config { weapons, ..self }
     }
 
     pub fn is_valid(&self) -> bool {
@@ -96,12 +113,13 @@ impl Outcome {
 }
 
 /// One tick of input for one seat, already quantized (R-TANK-006). `fire` is a fire
-/// request for this tick (R-FIRE-001).
+/// request for this tick and `hold` the trigger held down (R-FIRE-001).
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Input {
     pub mv: i16,
     pub turn: i16,
     pub fire: bool,
+    pub hold: bool,
 }
 
 impl Input {
@@ -115,7 +133,106 @@ impl Input {
         Input {
             mv: self.mv.clamp(-l, l),
             turn: self.turn.clamp(-l, l),
-            fire: self.fire,
+            ..self
+        }
+    }
+}
+
+/// Weapon codes (R-CRATE-004). 0 means no weapon.
+pub mod weapon {
+    pub const NONE: u8 = 0;
+    pub const TWIN: u8 = 1;
+    pub const SHOTGUN: u8 = 2;
+    pub const GATLING: u8 = 3;
+    pub const LASER: u8 = 4;
+    pub const MISSILE: u8 = 5;
+    pub const MINE: u8 = 6;
+    pub const SHIELD: u8 = 7;
+    pub const KINDS: u8 = 7;
+}
+
+/// Projectile kinds (R-WPN-003).
+pub mod shot {
+    pub const BULLET: u8 = 0;
+    pub const TWIN: u8 = 1;
+    pub const PELLET: u8 = 2;
+    pub const GATLING: u8 = 3;
+    pub const LASER: u8 = 4;
+    pub const MISSILE: u8 = 5;
+    pub const FRAGMENT: u8 = 6;
+}
+
+/// Radius of a projectile kind.
+pub const fn shot_radius(kind: u8) -> i32 {
+    match kind {
+        shot::PELLET => SHOTGUN_RADIUS,
+        shot::GATLING => GATLING_RADIUS,
+        shot::LASER => LASER_RADIUS,
+        shot::MISSILE => MISSILE_RADIUS,
+        shot::FRAGMENT => MINE_FRAGMENT_RADIUS,
+        _ => BULLET_RADIUS,
+    }
+}
+
+/// Uses a fresh weapon of each kind allows: shots, rounds or mines (R-WPN-004 .. R-WPN-009).
+pub const fn weapon_ammo(w: u8) -> u8 {
+    match w {
+        weapon::TWIN => (TWIN_BULLETS / 2) as u8,
+        weapon::SHOTGUN => SHOTGUN_SHOTS as u8,
+        weapon::GATLING => GATLING_ROUNDS as u8,
+        weapon::LASER | weapon::MISSILE => 1,
+        weapon::MINE => MINE_COUNT as u8,
+        _ => 0,
+    }
+}
+
+/// A tank's weapons and weapon timers (R-WPN-001). All zero with weapons off.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Arms {
+    /// Stored weapons in pickup order; the first is in use. 0 marks an empty slot.
+    pub held: [u8; HOLD],
+    /// Uses left of each stored weapon.
+    pub ammo: [u8; HOLD],
+    /// Shotgun: ticks until the next shot is allowed.
+    pub cooldown: u8,
+    /// Gatling: consecutive ticks the trigger has been held, 0 when released.
+    pub gun: u16,
+    /// Gatling: rounds fired since the trigger was last pressed.
+    pub burst: u8,
+    /// Laser: ticks the tank is still frozen.
+    pub freeze: u8,
+    /// Ticks of shield left.
+    pub shield: u16,
+}
+
+impl Arms {
+    pub fn count(&self) -> usize {
+        self.held.iter().filter(|&&w| w != weapon::NONE).count()
+    }
+
+    pub fn head(&self) -> u8 {
+        self.held[0]
+    }
+
+    fn push(&mut self, w: u8) {
+        let k = self.count();
+        self.held[k] = w;
+        self.ammo[k] = weapon_ammo(w);
+    }
+
+    /// Spends one use of the weapon in use, dropping it when empty.
+    fn spend(&mut self) {
+        self.ammo[0] -= 1;
+        if self.ammo[0] == 0 {
+            for k in 1..HOLD {
+                self.held[k - 1] = self.held[k];
+                self.ammo[k - 1] = self.ammo[k];
+            }
+            self.held[HOLD - 1] = weapon::NONE;
+            self.ammo[HOLD - 1] = 0;
+            self.cooldown = 0;
+            self.gun = 0;
+            self.burst = 0;
         }
     }
 }
@@ -131,8 +248,10 @@ pub struct Tank {
     /// Ticks until respawn in deathmatch; 0 otherwise.
     pub respawn: u16,
     pub score: i32,
+    pub arms: Arms,
 }
 
+/// A projectile: a normal bullet or a weapon's (R-WPN-003).
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Bullet {
     pub id: u32,
@@ -142,11 +261,56 @@ pub struct Bullet {
     pub vy: i32,
     pub life: u16,
     pub owner: u8,
+    /// A [`shot`] kind.
+    pub kind: u8,
     /// False while the bullet still overlaps its shooter (R-FIRE-006).
     pub armed: bool,
     /// Whether it has reflected off a wall. Statistics only: no rule reads it, and it is
     /// not part of the state hash.
     pub bounced: bool,
+    /// Missiles: the heading the velocity is derived from (R-WPN-008); 0 otherwise.
+    pub heading: u16,
+}
+
+/// Mine states (R-WPN-009).
+pub mod mine {
+    pub const PENDING: u8 = 0;
+    pub const ARMED: u8 = 1;
+    pub const TRIGGERED: u8 = 2;
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Mine {
+    pub id: u32,
+    pub x: i32,
+    pub y: i32,
+    pub owner: u8,
+    /// A [`mine`] state.
+    pub state: u8,
+    /// Ticks since it was placed, counted up to `MINE_VISIBLE`.
+    pub age: u16,
+}
+
+impl Mine {
+    /// Drawn on screen and sent to bots (R-AI-003).
+    pub fn visible(&self) -> bool {
+        self.state == mine::TRIGGERED || (self.age as i32) < MINE_VISIBLE
+    }
+}
+
+/// A crate at a cell center (R-CRATE-003).
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Crate {
+    pub col: u8,
+    pub row: u8,
+    /// A [`weapon`] code.
+    pub weapon: u8,
+}
+
+impl Crate {
+    pub fn pos(&self) -> (i32, i32) {
+        center(self.col as i32, self.row as i32)
+    }
 }
 
 /// What happened during the last tick. Derived data: not part of the state hash.
@@ -164,6 +328,14 @@ pub struct Events {
     /// Seats destroyed this tick by a bullet that had reflected off a wall (by the end of
     /// the tick that hit).
     pub bounce_hits: u8,
+    /// Seats that picked up a crate this tick.
+    pub picked: u8,
+    /// Seats whose shield absorbed a projectile this tick.
+    pub absorbed: u8,
+    /// Mines that exploded this tick.
+    pub exploded: u8,
+    /// Crates that appeared this tick.
+    pub spawned: u8,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -174,6 +346,13 @@ pub struct World {
     pub(crate) bullets: [Bullet; MAX_BULLETS],
     pub(crate) nb: usize,
     pub(crate) next_id: u32,
+    pub(crate) crates: [Crate; MAX_CRATES],
+    pub(crate) nc: usize,
+    /// Ticks until the next crate draw (R-CRATE-002); 0 before play starts.
+    pub(crate) crate_timer: u32,
+    pub(crate) mines: [Mine; MAX_MINES],
+    pub(crate) nm: usize,
+    pub(crate) next_mine: u32,
     pub(crate) rng: Rng,
     pub(crate) tick: u32,
     pub(crate) phase: Phase,
@@ -201,6 +380,68 @@ fn len_ceil(x: i64, y: i64) -> i64 {
     (if r * r < l2 { r + 1 } else { r }) as i64
 }
 
+/// `len · (cos a, sin a)`, truncated toward zero (R-TANK-008).
+#[inline]
+fn polar(len: i32, a: u16) -> (i32, i32) {
+    (
+        (len as i64 * cos(a) as i64 / geom::ONE) as i32,
+        (len as i64 * sin(a) as i64 / geom::ONE) as i32,
+    )
+}
+
+/// The heading after the reflections that turned velocity `v0` into `v` (R-WPN-008).
+#[inline]
+fn reflect_heading(h: u16, v0: (i32, i32), v: (i32, i32)) -> u16 {
+    let mut h = h;
+    if v.0 != v0.0 {
+        h = 32_768u16.wrapping_sub(h);
+    }
+    if v.1 != v0.1 {
+        h = h.wrapping_neg();
+    }
+    h
+}
+
+/// One projectile a seat launches this tick: start point, direction and kind.
+#[derive(Clone, Copy, Default)]
+struct Launch {
+    x: i32,
+    y: i32,
+    angle: u16,
+    speed: i32,
+    kind: u8,
+    life: u16,
+}
+
+/// What a seat does in the fire step (R-TICK-001 step 6).
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Plan {
+    #[default]
+    None,
+    Bullet,
+    Twin,
+    Shotgun,
+    /// Gatling: the trigger is held; `true` when a round leaves this tick.
+    Gatling(bool),
+    /// Gatling in use but the trigger is up.
+    GatlingRelease,
+    Laser,
+    Missile,
+    Mine,
+}
+
+impl Plan {
+    /// Upper bound on the projectiles this plan creates.
+    fn shots(self) -> usize {
+        match self {
+            Plan::Bullet | Plan::Laser | Plan::Missile | Plan::Gatling(true) => 1,
+            Plan::Twin => 2,
+            Plan::Shotgun => SHOTGUN_PELLETS as usize,
+            _ => 0,
+        }
+    }
+}
+
 impl World {
     /// A new round: map, spawns and countdown, all from `seed` (R-UNIT-006, R-MAP-*).
     pub fn new(config: Config, seed: u64) -> World {
@@ -221,6 +462,12 @@ impl World {
                     bullets: [Bullet::default(); MAX_BULLETS],
                     nb: 0,
                     next_id: 0,
+                    crates: [Crate::default(); MAX_CRATES],
+                    nc: 0,
+                    crate_timer: 0,
+                    mines: [Mine::default(); MAX_MINES],
+                    nm: 0,
+                    next_mine: 0,
                     rng,
                     tick: 0,
                     phase: Phase::Countdown,
@@ -249,6 +496,16 @@ impl World {
     pub fn bullets(&self) -> &[Bullet] {
         &self.bullets[..self.nb]
     }
+    pub fn crates(&self) -> &[Crate] {
+        &self.crates[..self.nc]
+    }
+    pub fn mines(&self) -> &[Mine] {
+        &self.mines[..self.nm]
+    }
+    /// Ticks until the next crate draw.
+    pub fn crate_timer(&self) -> u32 {
+        self.crate_timer
+    }
     pub fn tick(&self) -> u32 {
         self.tick
     }
@@ -275,6 +532,34 @@ impl World {
         self.phase == Phase::Over
     }
 
+    /// Places crates and stops further crate draws. For tests and scenarios that need fixed
+    /// crates (R-INV-004 is checked this way): crates beyond the cap are ignored.
+    pub fn set_crates(&mut self, crates: &[Crate], spawning: bool) {
+        self.nc = crates.len().min(MAX_CRATES);
+        self.crates = [Crate::default(); MAX_CRATES];
+        self.crates[..self.nc].copy_from_slice(&crates[..self.nc]);
+        if !spawning {
+            self.crate_timer = u32::MAX;
+        }
+    }
+
+    /// Test support: the same world on another map (tanks keep their places).
+    #[doc(hidden)]
+    pub fn with_map_for_tests(mut self, map: Map) -> World {
+        self.map = map;
+        self
+    }
+
+    /// Test support: puts a seat's tank, alive, at a pose.
+    #[doc(hidden)]
+    pub fn place_tank_for_tests(&mut self, seat: usize, x: i32, y: i32, angle: u16) {
+        let t = &mut self.tanks[seat];
+        t.x = x;
+        t.y = y;
+        t.angle = angle;
+        t.alive = true;
+    }
+
     /// Advances one tick. Missing inputs count as idle; out-of-range values are clamped.
     pub fn step(&mut self, inputs: &[Input]) {
         self.events = Events::default();
@@ -284,6 +569,9 @@ impl World {
                 self.timer -= 1;
                 if self.timer == 0 {
                     self.phase = Phase::Playing;
+                    if self.config.weapons && self.crate_timer == 0 {
+                        self.crate_timer = self.draw_interval();
+                    }
                 }
                 self.tick += 1;
                 return;
@@ -296,36 +584,65 @@ impl World {
             *slot = inputs.get(i).copied().unwrap_or_default().clamped();
         }
 
-        // 3. Tank motion, each tank on its own against the walls.
+        // 3. Tank motion, each tank on its own against the walls; frozen tanks stay put.
         for (i, inp) in input.iter().enumerate().take(n) {
-            if self.tanks[i].alive {
+            if !self.tanks[i].alive {
+                continue;
+            }
+            if self.tanks[i].arms.freeze > 0 {
+                self.tanks[i].arms.freeze -= 1;
+            } else {
                 self.drive(i, *inp);
             }
         }
         // 4. Tank separation.
         self.separate();
 
-        // 5. Fire.
-        let mut destroyed = 0u8;
-        let mut killers = [0u8; MAX_TANKS];
-        for (i, inp) in input.iter().enumerate().take(n) {
-            if self.tanks[i].alive && inp.fire {
-                self.fire(i, &mut destroyed, &mut killers);
-            }
+        // 5. Pickups.
+        if self.config.weapons {
+            self.pickups();
         }
 
-        // 6. Bullets: advance, age and find their first hit.
+        // 6. Fire.
+        let mut destroyed = 0u8;
+        let mut killers = [0u8; MAX_TANKS];
+        self.fire_all(&input, &mut destroyed, &mut killers);
+
+        // 7. Projectiles: missiles steer, then everything advances and finds its first hit.
+        self.steer_missiles();
+        let mut shields = [(0u8, 0i32, 0i32); MAX_TANKS];
+        let mut ns = 0;
+        for (i, t) in self.tanks().iter().enumerate() {
+            if t.alive && t.arms.shield > 0 {
+                shields[ns] = (i as u8, t.x, t.y);
+                ns += 1;
+            }
+        }
         let mut gone = [false; MAX_BULLETS];
         for (k, gone_k) in gone.iter_mut().enumerate().take(self.nb) {
             let mut b = self.bullets[k];
-            let mut v = (b.vx, b.vy);
-            let path = geom::trace(&self.map, &mut b.x, &mut b.y, b.vx, b.vy, &mut v);
-            b.bounced |= v != (b.vx, b.vy);
+            let radius = shot_radius(b.kind);
+            // Shields the projectile starts outside of can absorb it (R-WPN-010).
+            let mut outside = [(0u8, 0i32, 0i32); MAX_TANKS];
+            let mut no = 0;
+            for &(s, x, y) in &shields[..ns] {
+                if !geom::in_disk(b.x, b.y, x, y, SHIELD_RADIUS) {
+                    outside[no] = (s, x, y);
+                    no += 1;
+                }
+            }
+            let v0 = (b.vx, b.vy);
+            let mut v = v0;
+            let path = geom::trace_r(&self.map, &mut b.x, &mut b.y, b.vx, b.vy, &mut v, radius);
+            b.bounced |= v != v0;
+            if b.kind == shot::MISSILE {
+                b.heading = reflect_heading(b.heading, v0, v);
+            }
             b.vx = v.0;
             b.vy = v.1;
             b.life -= 1;
             let skip = if b.armed { None } else { Some(b.owner) };
-            let hit = self.first_hit(&path, skip);
+            let (hit, absorbed) = self.first_hit(&path, skip, radius, &outside[..no]);
             if hit != 0 {
                 destroyed |= hit;
                 if b.bounced {
@@ -337,6 +654,9 @@ impl World {
                     }
                 }
                 *gone_k = true;
+            } else if absorbed != 0 {
+                self.events.absorbed |= absorbed;
+                *gone_k = true;
             }
             if b.life == 0 {
                 *gone_k = true;
@@ -344,10 +664,11 @@ impl World {
             self.bullets[k] = b;
         }
 
-        // 7. Hits take effect together; spent bullets leave; protection updates.
+        // 8. Hits take effect together; spent bullets leave; protection updates.
         for (i, t) in self.tanks.iter_mut().enumerate().take(n) {
             if destroyed & (1 << i) != 0 {
                 t.alive = false;
+                t.arms = Arms::default();
             }
         }
         let mut kept = 0;
@@ -367,7 +688,7 @@ impl World {
             if !b.armed {
                 // Armed once clear of the shooter by more than it can move in a tick.
                 let o = self.tanks[b.owner as usize];
-                let reach = BULLET_RADIUS + ARM_CLEARANCE;
+                let reach = shot_radius(b.kind) + ARM_CLEARANCE;
                 let near = o.alive && geom::circle_near_tank(b.x, b.y, o.x, o.y, o.angle, reach);
                 self.bullets[k].armed = !near;
             }
@@ -375,7 +696,19 @@ impl World {
         self.events.destroyed = destroyed;
         self.events.killers = killers;
 
-        // 8. Scores, respawns, round state.
+        // 9. Mines.
+        if self.config.weapons {
+            self.update_mines();
+        }
+
+        // 10. Timers, crates, scores, respawns, round state.
+        for t in self.tanks[..n].iter_mut() {
+            t.arms.shield = t.arms.shield.saturating_sub(1);
+            t.arms.cooldown = t.arms.cooldown.saturating_sub(1);
+        }
+        if self.config.weapons && matches!(self.phase, Phase::Playing | Phase::Overtime) {
+            self.crate_tick();
+        }
         if self.config.mode == Mode::Deathmatch {
             self.finish_deathmatch_tick(destroyed, &killers);
         } else {
@@ -452,29 +785,216 @@ impl World {
         }
     }
 
-    fn fire(&mut self, i: usize, destroyed: &mut u8, killers: &mut [u8; MAX_TANKS]) {
-        let alive = self
-            .bullets()
-            .iter()
-            .filter(|b| b.owner as usize == i)
-            .count();
-        if alive >= BULLET_MAX_ALIVE as usize {
+    /// Step 5: a crate goes to the single eligible tank touching it (R-CRATE-005).
+    fn pickups(&mut self) {
+        let mut kept = 0;
+        for c in 0..self.nc {
+            let cr = self.crates[c];
+            let (x, y) = cr.pos();
+            let (mut who, mut count) = (0usize, 0);
+            for (i, t) in self.tanks().iter().enumerate() {
+                let room = cr.weapon == weapon::SHIELD || t.arms.count() < HOLD;
+                if t.alive && room && geom::circle_near_tank(x, y, t.x, t.y, t.angle, CRATE_RADIUS)
+                {
+                    who = i;
+                    count += 1;
+                }
+            }
+            if count == 1 {
+                let arms = &mut self.tanks[who].arms;
+                if cr.weapon == weapon::SHIELD {
+                    arms.shield = SHIELD_DURATION as u16;
+                } else {
+                    arms.push(cr.weapon);
+                }
+                self.events.picked |= 1 << who;
+            } else {
+                self.crates[kept] = cr;
+                kept += 1;
+            }
+        }
+        for slot in &mut self.crates[kept..self.nc] {
+            *slot = Crate::default();
+        }
+        self.nc = kept;
+    }
+
+    /// What seat `i` does this tick, without changing anything.
+    fn plan(&self, i: usize, inp: Input) -> Plan {
+        let a = self.tanks[i].arms;
+        match a.head() {
+            weapon::GATLING => {
+                if !(inp.hold || inp.fire) {
+                    return Plan::GatlingRelease;
+                }
+                let gun = a.gun.saturating_add(1) as i32;
+                let k = a.burst as i32;
+                let due = 1
+                    + GATLING_SPINUP
+                    + (k / 2) * (GATLING_INTERVAL[0] + GATLING_INTERVAL[1])
+                    + (k % 2) * GATLING_INTERVAL[0];
+                Plan::Gatling(gun == due)
+            }
+            _ if !inp.fire => Plan::None,
+            weapon::NONE => Plan::Bullet,
+            weapon::TWIN => Plan::Twin,
+            weapon::SHOTGUN if a.cooldown == 0 => Plan::Shotgun,
+            weapon::SHOTGUN => Plan::None,
+            weapon::LASER => Plan::Laser,
+            weapon::MISSILE => Plan::Missile,
+            weapon::MINE => Plan::Mine,
+            _ => Plan::None,
+        }
+    }
+
+    /// Step 6. Plans are made for every seat first; when the projectiles or mines they could
+    /// create do not fit, nobody fires this tick (R-WPN-003, R-WPN-009).
+    fn fire_all(
+        &mut self,
+        input: &[Input; MAX_TANKS],
+        destroyed: &mut u8,
+        killers: &mut [u8; MAX_TANKS],
+    ) {
+        let n = self.players();
+        let mut plans = [Plan::None; MAX_TANKS];
+        let (mut shots, mut mines) = (0, 0);
+        for i in 0..n {
+            if self.tanks[i].alive {
+                plans[i] = self.plan(i, input[i]);
+                shots += plans[i].shots();
+                mines += (plans[i] == Plan::Mine) as usize;
+            }
+        }
+        if self.nb + shots > MAX_BULLETS || self.nm + mines > MAX_MINES {
             return;
         }
-        self.events.fired |= 1 << i;
+        for (i, &plan) in plans.iter().enumerate().take(n) {
+            self.execute(i, plan, destroyed, killers);
+        }
+    }
+
+    fn execute(&mut self, i: usize, plan: Plan, destroyed: &mut u8, killers: &mut [u8; MAX_TANKS]) {
         let t = self.tanks[i];
-        let (c, s) = (cos(t.angle) as i64, sin(t.angle) as i64);
-        let mut v = (
-            (BULLET_SPEED as i64 * c / geom::ONE) as i32,
-            (BULLET_SPEED as i64 * s / geom::ONE) as i32,
-        );
-        let mx = (MUZZLE_DISTANCE as i64 * c / geom::ONE) as i32;
-        let my = (MUZZLE_DISTANCE as i64 * s / geom::ONE) as i32;
-        let (mut x, mut y) = (t.x, t.y);
+        let one = |angle, speed, kind, life| Launch {
+            x: t.x,
+            y: t.y,
+            angle,
+            speed,
+            kind,
+            life,
+        };
+        match plan {
+            Plan::None => {}
+            Plan::Bullet => {
+                let alive = self
+                    .bullets()
+                    .iter()
+                    .filter(|b| b.owner as usize == i && b.kind == shot::BULLET)
+                    .count();
+                if alive < BULLET_MAX_ALIVE as usize {
+                    self.events.fired |= 1 << i;
+                    let l = one(t.angle, BULLET_SPEED, shot::BULLET, BULLET_LIFETIME as u16);
+                    self.launch(i, l, destroyed, killers);
+                }
+            }
+            Plan::Twin => {
+                self.events.fired |= 1 << i;
+                // Both barrels at once, left and right of the axis (R-WPN-004).
+                let side = t.angle.wrapping_add(16_384);
+                for sign in [-1, 1] {
+                    let (ox, oy) = polar(TWIN_OFFSET * sign, side);
+                    let l = Launch {
+                        x: t.x + ox,
+                        y: t.y + oy,
+                        ..one(t.angle, BULLET_SPEED, shot::TWIN, TWIN_LIFETIME as u16)
+                    };
+                    self.launch(i, l, destroyed, killers);
+                }
+                self.tanks[i].arms.spend();
+            }
+            Plan::Shotgun => {
+                self.events.fired |= 1 << i;
+                let span = (SHOTGUN_SPEED[1] - SHOTGUN_SPEED[0]) as i64;
+                for k in 0..SHOTGUN_PELLETS / 2 {
+                    let off = ((2 * k + 1) * SHOTGUN_SPACING / 2) as u16;
+                    let speed = SHOTGUN_SPEED[0] + (span * ((7 * k) % 10) as i64 / 9) as i32;
+                    for angle in [t.angle.wrapping_sub(off), t.angle.wrapping_add(off)] {
+                        let l = one(angle, speed, shot::PELLET, SHOTGUN_LIFETIME as u16);
+                        self.launch(i, l, destroyed, killers);
+                    }
+                }
+                self.tanks[i].arms.cooldown = SHOTGUN_COOLDOWN as u8;
+                self.tanks[i].arms.spend();
+            }
+            Plan::Gatling(round) => {
+                let arms = &mut self.tanks[i].arms;
+                arms.gun = arms.gun.saturating_add(1);
+                if round {
+                    arms.burst += 1;
+                    self.events.fired |= 1 << i;
+                    let l = one(
+                        t.angle,
+                        GATLING_SPEED,
+                        shot::GATLING,
+                        GATLING_LIFETIME as u16,
+                    );
+                    self.launch(i, l, destroyed, killers);
+                    self.tanks[i].arms.spend();
+                }
+            }
+            Plan::GatlingRelease => {
+                let arms = &mut self.tanks[i].arms;
+                arms.gun = 0;
+                arms.burst = 0;
+            }
+            Plan::Laser => {
+                self.events.fired |= 1 << i;
+                let l = one(t.angle, LASER_SPEED, shot::LASER, LASER_LIFETIME as u16);
+                self.launch(i, l, destroyed, killers);
+                self.tanks[i].arms.freeze = LASER_FREEZE as u8;
+                self.tanks[i].arms.spend();
+            }
+            Plan::Missile => {
+                self.events.fired |= 1 << i;
+                let l = one(
+                    t.angle,
+                    MISSILE_SPEED,
+                    shot::MISSILE,
+                    MISSILE_LIFETIME as u16,
+                );
+                self.launch(i, l, destroyed, killers);
+                self.tanks[i].arms.spend();
+            }
+            Plan::Mine => {
+                // Behind the tank, stopping short of a wall (R-WPN-009).
+                let (dx, dy) = polar(-MINE_DROP, t.angle);
+                let (x, y) = geom::sweep_point(&self.map, t.x, t.y, dx, dy, MINE_RADIUS);
+                self.mines[self.nm] = Mine {
+                    id: self.next_mine,
+                    x,
+                    y,
+                    owner: i as u8,
+                    state: mine::PENDING,
+                    age: 0,
+                };
+                self.nm += 1;
+                self.next_mine += 1;
+                self.tanks[i].arms.spend();
+            }
+        }
+    }
+
+    /// Sweeps a new projectile from `l`'s start to its muzzle point (R-FIRE-004, R-FIRE-005)
+    /// and adds it, unless it hits another tank on the way.
+    fn launch(&mut self, i: usize, l: Launch, destroyed: &mut u8, killers: &mut [u8; MAX_TANKS]) {
+        let mut v = polar(l.speed, l.angle);
+        let (mx, my) = polar(MUZZLE_DISTANCE, l.angle);
+        let (mut x, mut y) = (l.x, l.y);
         let v0 = v;
-        let path = geom::trace(&self.map, &mut x, &mut y, mx, my, &mut v);
+        let radius = shot_radius(l.kind);
+        let path = geom::trace_r(&self.map, &mut x, &mut y, mx, my, &mut v, radius);
         let bounced = v != v0;
-        let hit = self.first_hit(&path, Some(i as u8));
+        let (hit, _) = self.first_hit(&path, Some(i as u8), radius, &[]);
         if hit != 0 {
             *destroyed |= hit;
             if bounced {
@@ -487,22 +1007,227 @@ impl World {
             }
             return;
         }
+        let heading = if l.kind == shot::MISSILE {
+            reflect_heading(l.angle, v0, v)
+        } else {
+            0
+        };
         self.bullets[self.nb] = Bullet {
             id: self.next_id,
             x,
             y,
             vx: v.0,
             vy: v.1,
-            life: BULLET_LIFETIME as u16,
+            life: l.life,
             owner: i as u8,
+            kind: l.kind,
             armed: false,
             bounced,
+            heading,
         };
         self.nb += 1;
         self.next_id += 1;
     }
 
-    fn first_hit(&self, path: &Path, skip: Option<u8>) -> u8 {
+    /// Missiles past their straight phase turn toward the single nearest living tank
+    /// (R-WPN-008).
+    fn steer_missiles(&mut self) {
+        let n = self.players();
+        for k in 0..self.nb {
+            let b = self.bullets[k];
+            if b.kind != shot::MISSILE || MISSILE_LIFETIME - (b.life as i32) < MISSILE_STRAIGHT {
+                continue;
+            }
+            let mut best = i64::MAX;
+            let mut ties = 0;
+            let mut target = (0i64, 0i64);
+            for t in self.tanks[..n].iter().filter(|t| t.alive) {
+                let (dx, dy) = ((t.x - b.x) as i64, (t.y - b.y) as i64);
+                let d2 = dx * dx + dy * dy;
+                if d2 < best {
+                    best = d2;
+                    ties = 1;
+                    target = (dx, dy);
+                } else if d2 == best {
+                    ties += 1;
+                }
+            }
+            if ties != 1 {
+                continue;
+            }
+            let cross = b.vx as i64 * target.1 - b.vy as i64 * target.0;
+            let heading = match cross.signum() {
+                1 => b.heading.wrapping_add(MISSILE_TURN_RATE as u16),
+                -1 => b.heading.wrapping_sub(MISSILE_TURN_RATE as u16),
+                _ => continue,
+            };
+            let (vx, vy) = polar(MISSILE_SPEED, heading);
+            let m = &mut self.bullets[k];
+            m.heading = heading;
+            m.vx = vx;
+            m.vy = vy;
+        }
+    }
+
+    /// Step 9: mines arm, trigger and explode against the tanks alive now (R-WPN-009).
+    fn update_mines(&mut self) {
+        let n = self.players();
+        let mut blow = [false; MAX_MINES];
+        let mut count = 0;
+        for (k, blow_k) in blow.iter_mut().enumerate().take(self.nm) {
+            let m = self.mines[k];
+            let over = self.tanks[..n].iter().any(|t| {
+                t.alive && geom::circle_near_tank(m.x, m.y, t.x, t.y, t.angle, MINE_RADIUS)
+            });
+            let state = match (m.state, over) {
+                (mine::PENDING, false) => mine::ARMED,
+                (mine::ARMED, true) => mine::TRIGGERED,
+                (mine::TRIGGERED, false) => {
+                    *blow_k = true;
+                    count += 1;
+                    mine::TRIGGERED
+                }
+                (s, _) => s,
+            };
+            let m = &mut self.mines[k];
+            m.state = state;
+            m.age = (m.age + 1).min(MINE_VISIBLE as u16);
+        }
+        // Fragments of every mine due this tick, or none of them (R-WPN-009).
+        if count == 0 || self.nb + count * MINE_FRAGMENTS as usize > MAX_BULLETS {
+            return;
+        }
+        let mut shields = [(0i32, 0i32); MAX_TANKS];
+        let mut ns = 0;
+        for t in self.tanks[..n].iter() {
+            if t.alive && t.arms.shield > 0 {
+                shields[ns] = (t.x, t.y);
+                ns += 1;
+            }
+        }
+        let mut kept = 0;
+        for (k, &b) in blow.iter().enumerate().take(self.nm) {
+            let m = self.mines[k];
+            if !b {
+                self.mines[kept] = m;
+                kept += 1;
+                continue;
+            }
+            self.events.exploded += 1;
+            // Fragments born inside a shield vanish at once (R-WPN-010).
+            if shields[..ns]
+                .iter()
+                .any(|&(x, y)| geom::in_disk(m.x, m.y, x, y, SHIELD_RADIUS))
+            {
+                continue;
+            }
+            for f in 0..MINE_FRAGMENTS {
+                let angle = (f * (ANGLE_UNITS / MINE_FRAGMENTS)) as u16;
+                let (vx, vy) = polar(MINE_FRAGMENT_SPEED, angle);
+                self.bullets[self.nb] = Bullet {
+                    id: self.next_id,
+                    x: m.x,
+                    y: m.y,
+                    vx,
+                    vy,
+                    life: MINE_FRAGMENT_LIFETIME as u16,
+                    owner: m.owner,
+                    kind: shot::FRAGMENT,
+                    armed: true,
+                    bounced: false,
+                    heading: 0,
+                };
+                self.nb += 1;
+                self.next_id += 1;
+            }
+        }
+        for slot in &mut self.mines[kept..self.nm] {
+            *slot = Mine::default();
+        }
+        self.nm = kept;
+    }
+
+    fn draw_interval(&mut self) -> u32 {
+        let span = (CRATE_INTERVAL[1] - CRATE_INTERVAL[0] + 1) as u32;
+        CRATE_INTERVAL[0] as u32 + self.rng.below(span)
+    }
+
+    /// Step 10: the crate timer, and a new crate (or pair) when it runs out (R-CRATE-002 ..
+    /// R-CRATE-004, R-CRATE-006).
+    fn crate_tick(&mut self) {
+        if self.crate_timer > 1 {
+            self.crate_timer -= 1;
+            return;
+        }
+        self.crate_timer = self.draw_interval();
+        let sym = self.config.symmetric;
+        let (cap, need) = if sym {
+            (2 * CRATE_MAX_PAIRS as usize, 2)
+        } else {
+            (CRATE_MAX_ALIVE as usize, 1)
+        };
+        if self.nc + need > cap {
+            return;
+        }
+        let map = &self.map;
+        let mirror = |c: i32, r: i32| (map.cols - 1 - c, map.rows - 1 - r);
+        let free = |c: i32, r: i32| {
+            let (x, y) = center(c, r);
+            map.cell(c, r)
+                && !self
+                    .crates()
+                    .iter()
+                    .any(|k| (k.col as i32, k.row as i32) == (c, r))
+                && !self.tanks().iter().any(|t| {
+                    t.alive && geom::circle_near_tank(x, y, t.x, t.y, t.angle, CRATE_RADIUS)
+                })
+        };
+        let mut cand = [(0u8, 0u8); (MAX_COLS * MAX_ROWS) as usize];
+        let mut nc = 0;
+        for r in 0..map.rows {
+            for c in 0..map.cols {
+                let ok = free(c, r)
+                    && (!sym || {
+                        let (mc, mr) = mirror(c, r);
+                        free(mc, mr)
+                    });
+                if ok {
+                    cand[nc] = (c as u8, r as u8);
+                    nc += 1;
+                }
+            }
+        }
+        if nc == 0 {
+            return;
+        }
+        let (c, r) = cand[self.rng.below(nc as u32) as usize];
+        let w = 1 + self.rng.below(weapon::KINDS as u32) as u8;
+        let (mc, mr) = (
+            (self.map.cols - 1 - c as i32) as u8,
+            (self.map.rows - 1 - r as i32) as u8,
+        );
+        let mut put = |col: u8, row: u8| {
+            self.crates[self.nc] = Crate {
+                col,
+                row,
+                weapon: w,
+            };
+            self.nc += 1;
+            self.events.spawned += 1;
+        };
+        put(c, r);
+        if sym && (mc, mr) != (c, r) {
+            put(mc, mr);
+        }
+    }
+
+    fn first_hit(
+        &self,
+        path: &Path,
+        skip: Option<u8>,
+        radius: i32,
+        shields: &[(u8, i32, i32)],
+    ) -> (u8, u8) {
         let mut targets = [(0u8, 0i32, 0i32, 0u16); MAX_TANKS];
         let mut n = 0;
         for (i, t) in self.tanks().iter().enumerate() {
@@ -511,7 +1236,7 @@ impl World {
                 n += 1;
             }
         }
-        geom::first_hit(path, &targets[..n])
+        geom::first_hit_r(path, &targets[..n], radius, shields)
     }
 
     fn alive_sides(&self) -> u8 {
@@ -661,6 +1386,7 @@ impl World {
         t.angle = angle;
         t.alive = true;
         t.respawn = 0;
+        t.arms = Arms::default();
         self.events.respawned |= 1 << i;
     }
 
@@ -677,6 +1403,7 @@ impl World {
             .word(self.config.mode as u64)
             .word(self.config.players as u64)
             .flag(self.config.symmetric)
+            .flag(self.config.weapons)
             .word(self.tick as u64)
             .word(self.rng.state)
             .word(self.phase as u64)
@@ -705,20 +1432,52 @@ impl World {
                 .word(t.side as u64)
                 .word(t.respawn as u64)
                 .int(t.score as i64);
+            let a = &t.arms;
+            for k in 0..HOLD {
+                h = h.word(a.held[k] as u64).word(a.ammo[k] as u64);
+            }
+            h = h
+                .word(a.cooldown as u64)
+                .word(a.gun as u64)
+                .word(a.burst as u64)
+                .word(a.freeze as u64)
+                .word(a.shield as u64);
         }
         h = h.word(self.nb as u64);
         for b in self.bullets() {
             h = h
                 .word(b.id as u64)
+                .word(b.kind as u64)
                 .int(b.x as i64)
                 .int(b.y as i64)
                 .int(b.vx as i64)
                 .int(b.vy as i64)
+                .word(b.heading as u64)
                 .word(b.life as u64)
                 .word(b.owner as u64)
                 .flag(b.armed);
         }
-        h.word(self.next_id as u64).finish()
+        h = h
+            .word(self.next_id as u64)
+            .word(self.crate_timer as u64)
+            .word(self.nc as u64);
+        for c in self.crates() {
+            h = h
+                .word(c.col as u64)
+                .word(c.row as u64)
+                .word(c.weapon as u64);
+        }
+        h = h.word(self.nm as u64);
+        for m in self.mines() {
+            h = h
+                .word(m.id as u64)
+                .int(m.x as i64)
+                .int(m.y as i64)
+                .word(m.owner as u64)
+                .word(m.state as u64)
+                .word(m.age as u64);
+        }
+        h.word(self.next_mine as u64).finish()
     }
 }
 
@@ -798,8 +1557,7 @@ fn place_spawns(map: &Map, rng: &mut Rng, config: Config) -> Option<[Tank; MAX_T
             angle,
             alive: true,
             side: side(seat),
-            respawn: 0,
-            score: 0,
+            ..Tank::default()
         };
         if pair {
             let m = mirror(p);
@@ -811,8 +1569,7 @@ fn place_spawns(map: &Map, rng: &mut Rng, config: Config) -> Option<[Tank; MAX_T
                 angle: angle.wrapping_add(32_768),
                 alive: true,
                 side: side(seat + 1),
-                respawn: 0,
-                score: 0,
+                ..Tank::default()
             };
             seat += 2;
         } else {
@@ -946,7 +1703,7 @@ mod tests {
             life: BULLET_LIFETIME as u16,
             owner: 0,
             armed: true,
-            bounced: false,
+            ..Bullet::default()
         };
         w.nb = 1;
         w.next_id = 1;

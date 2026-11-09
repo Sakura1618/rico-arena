@@ -1,9 +1,9 @@
 //! Messages built from a kernel [`World`] (feature `world`): what a host sends a bot.
 
-use arena_core::world::{Input, Phase, World, MAX_BULLETS, MAX_TANKS};
+use arena_core::world::{Input, Phase, World, MAX_BULLETS, MAX_CRATES, MAX_MINES, MAX_TANKS};
 use arena_core::{KERNEL_VERSION, RULES_HASH};
 
-use crate::{Action, Bullet, Start, State, Tank, API_VERSION};
+use crate::{Action, Bullet, Crate, Mine, Start, State, Tank, API_VERSION};
 
 /// The start message for `seat` of `world`.
 pub fn start_message(
@@ -37,6 +37,10 @@ pub fn start_message(
         vwall,
         decide_budget_us: decide_us,
         start_budget_us: start_us,
+        weapons: config.weapons as u8,
+        _pad0: 0,
+        _pad1: 0,
+        _pad2: 0,
     }
 }
 
@@ -52,6 +56,13 @@ pub fn state_message(world: &World, skipped: bool) -> State {
             respawn: t.respawn,
             alive: t.alive as u8,
             side: t.side,
+            shield: t.arms.shield,
+            held: t.arms.held,
+            freeze: t.arms.freeze,
+            ammo: t.arms.ammo,
+            cooldown: t.arms.cooldown,
+            gun: t.arms.gun,
+            burst: t.arms.burst,
             _pad0: 0,
         };
     }
@@ -67,7 +78,33 @@ pub fn state_message(world: &World, skipped: bool) -> State {
             life: b.life,
             owner: b.owner,
             armed: b.armed as u8,
+            kind: b.kind,
+            _pad0: 0,
+            heading: b.heading,
         };
+    }
+    let mut crates = [Crate::default(); MAX_CRATES];
+    for (out, c) in crates.iter_mut().zip(world.crates()) {
+        *out = Crate {
+            col: c.col,
+            row: c.row,
+            weapon: c.weapon,
+            _pad0: 0,
+        };
+    }
+    // Hidden mines stay hidden (R-AI-003).
+    let mut mines = [Mine::default(); MAX_MINES];
+    let mut mine_count = 0;
+    for m in world.mines().iter().filter(|m| m.visible()) {
+        mines[mine_count] = Mine {
+            id: m.id,
+            x: m.x,
+            y: m.y,
+            owner: m.owner,
+            state: m.state,
+            _pad0: 0,
+        };
+        mine_count += 1;
     }
     State {
         tick: world.tick(),
@@ -76,10 +113,14 @@ pub fn state_message(world: &World, skipped: bool) -> State {
         timer: world.timer(),
         phase: world.phase() as u8,
         players: world.players() as u8,
-        bullet_count: live.len() as u8,
         skipped: skipped as u8,
+        crate_count: world.crates().len() as u8,
+        bullet_count: live.len() as u16,
+        mine_count: mine_count as u16,
         tanks,
         bullets,
+        crates,
+        mines,
     }
 }
 

@@ -9,11 +9,13 @@ use crate::bot::{decides_now, BasicBot};
 use crate::nav::NavCache;
 
 /// Configurations played by built-in bots in every seat.
-pub const BOT_GOLDEN: [Config; 4] = [
+pub const BOT_GOLDEN: [Config; 6] = [
     Config::duel(false),
     Config::duel(true),
     Config::free_for_all(false),
     Config::teams(true),
+    Config::duel(true).with_weapons(true),
+    Config::free_for_all(false).with_weapons(true),
 ];
 pub const BOT_GOLDEN_TICKS: u32 = 20_000;
 

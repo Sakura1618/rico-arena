@@ -9,9 +9,10 @@
 //!
 //! ```text
 //! magic "RICOREP1" | format u32 | kernel_version u32 | rules_hash u64 | api_version u32
-//! mode u8 | players u8 | symmetric u8 | forfeit u8 | seed u64
+//! mode u8 | players u8 | flags u8 (1 symmetric, 2 weapons) | forfeit u8 | seed u64
 //! seats: count u8, then per seat len u8 + UTF-8 label
-//! inputs: count u32, then runs: repeat u16 + players x (move i16, turn i16, fire u8)
+//! inputs: count u32, then runs: repeat u16 + players x (move i16, turn i16, buttons u8)
+//!   buttons: 1 fire request, 2 trigger held (R-FIRE-001)
 //! hashes: count u32, then (tick u32, hash u64)
 //! end_tick u32 | outcome i32 | final_hash u64
 //! ```
@@ -175,7 +176,7 @@ impl Replay {
         b.extend_from_slice(&self.api_version.to_le_bytes());
         b.push(mode_code(self.config.mode));
         b.push(self.config.players);
-        b.push(self.config.symmetric as u8);
+        b.push(self.config.symmetric as u8 | (self.config.weapons as u8) << 1);
         b.push(self.forfeit);
         b.extend_from_slice(&self.seed.to_le_bytes());
         b.push(self.seats.len() as u8);
@@ -199,7 +200,7 @@ impl Replay {
             for inp in &row[..n] {
                 b.extend_from_slice(&inp.mv.to_le_bytes());
                 b.extend_from_slice(&inp.turn.to_le_bytes());
-                b.push(inp.fire as u8);
+                b.push(inp.fire as u8 | (inp.hold as u8) << 1);
             }
             i += run;
         }
@@ -233,12 +234,13 @@ impl Replay {
         let api_version = r.u32()?;
         let mode = mode_of(r.u8()?).ok_or("bad mode")?;
         let players = r.u8()?;
-        let symmetric = r.u8()? != 0;
+        let flags = r.u8()?;
         let forfeit = r.u8()?;
         let config = Config {
             mode,
             players,
-            symmetric,
+            symmetric: flags & 1 != 0,
+            weapons: flags & 2 != 0,
         };
         if !config.is_valid() {
             return Err(format!("invalid configuration {config:?}"));
@@ -259,10 +261,14 @@ impl Replay {
             }
             let mut row = [Input::default(); MAX_TANKS];
             for inp in row.iter_mut().take(n) {
+                let mv = r.u16()? as i16;
+                let turn = r.u16()? as i16;
+                let buttons = r.u8()?;
                 *inp = Input {
-                    mv: r.u16()? as i16,
-                    turn: r.u16()? as i16,
-                    fire: r.u8()? != 0,
+                    mv,
+                    turn,
+                    fire: buttons & 1 != 0,
+                    hold: buttons & 2 != 0,
                 };
                 if !inp.is_valid() {
                     return Err("input out of range".into());

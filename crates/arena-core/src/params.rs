@@ -1,4 +1,4 @@
-//! Kernel parameters, copied from the `kernel` fields of `docs/rulebook/params-v1.json`.
+//! Kernel parameters, copied from the `kernel` fields of `docs/rulebook/params-v2.json`.
 //!
 //! Every constant tagged with a trailing `// <id>` comment is compared with the parameter
 //! table by `scripts/check-rulebook.mjs`. Untagged constants are derived from tagged ones.
@@ -52,9 +52,55 @@ pub const DM_OVERTIME: i32 = 3600; // deathmatch.overtime
 pub const TEAM_SIZE: i32 = 2; // team.size
 pub const FFA_PLAYERS: i32 = 4; // ffa.players
 
+// ---- crates (R-CRATE-*) ----
+pub const CRATE_INTERVAL: [i32; 2] = [360, 960]; // crate.interval
+pub const CRATE_MAX_ALIVE: i32 = 3; // crate.max_alive
+pub const CRATE_MAX_PAIRS: i32 = 2; // crate.max_pairs
+pub const CRATE_RADIUS: i32 = 178_258; // crate.radius
+
+// ---- weapons (R-WPN-*) ----
+pub const WEAPON_HOLD_MAX: i32 = 3; // weapon.hold_max
+pub const WEAPON_MAX_PROJECTILES: i32 = 384; // weapon.max_projectiles
+pub const WEAPON_MAX_MINES: i32 = 48; // weapon.max_mines
+pub const TWIN_BULLETS: i32 = 10; // twin.bullets
+pub const TWIN_OFFSET: i32 = 47_186; // twin.offset
+pub const TWIN_LIFETIME: i32 = 360; // twin.lifetime
+pub const SHOTGUN_SHOTS: i32 = 3; // shotgun.shots
+pub const SHOTGUN_PELLETS: i32 = 20; // shotgun.pellets
+pub const SHOTGUN_SPACING: i32 = 146; // shotgun.spacing
+pub const SHOTGUN_SPEED: [i32; 2] = [52_429, 61_167]; // shotgun.speed
+pub const SHOTGUN_RADIUS: i32 = 26_214; // shotgun.radius
+pub const SHOTGUN_LIFETIME: i32 = 126; // shotgun.lifetime
+pub const SHOTGUN_COOLDOWN: i32 = 66; // shotgun.cooldown
+pub const GATLING_ROUNDS: i32 = 20; // gatling.rounds
+pub const GATLING_SPINUP: i32 = 12; // gatling.spinup
+pub const GATLING_INTERVAL: [i32; 2] = [5, 6]; // gatling.interval
+pub const GATLING_SPEED: i32 = 48_934; // gatling.speed
+pub const GATLING_RADIUS: i32 = 23_069; // gatling.radius
+pub const GATLING_LIFETIME: i32 = 120; // gatling.lifetime
+pub const LASER_SPEED: i32 = 314_573; // laser.speed
+pub const LASER_RADIUS: i32 = 20_972; // laser.radius
+pub const LASER_LIFETIME: i32 = 60; // laser.lifetime
+pub const LASER_FREEZE: i32 = 18; // laser.freeze
+pub const MISSILE_SPEED: i32 = 30_583; // missile.speed
+pub const MISSILE_RADIUS: i32 = 73_400; // missile.radius
+pub const MISSILE_LIFETIME: i32 = 600; // missile.lifetime
+pub const MISSILE_STRAIGHT: i32 = 120; // missile.straight
+pub const MISSILE_TURN_RATE: i32 = 546; // missile.turn_rate
+pub const MINE_COUNT: i32 = 3; // mine.count
+pub const MINE_DROP: i32 = 346_030; // mine.drop
+pub const MINE_RADIUS: i32 = 120_586; // mine.radius
+pub const MINE_VISIBLE: i32 = 90; // mine.visible
+pub const MINE_FRAGMENTS: i32 = 16; // mine.fragments
+pub const MINE_FRAGMENT_SPEED: i32 = 52_429; // mine.fragment_speed
+pub const MINE_FRAGMENT_RADIUS: i32 = 41_943; // mine.fragment_radius
+pub const MINE_FRAGMENT_LIFETIME: i32 = 30; // mine.fragment_lifetime
+pub const SHIELD_DURATION: i32 = 360; // shield.duration
+pub const SHIELD_RADIUS: i32 = 440_402; // shield.radius
+
 /// Every tagged parameter in declaration order; ranges contribute both ends. Feeds the
 /// rules hash (R-TICK-004).
-pub const RULE_PARAMS: [i64; 46] = [
+pub const RULE_PARAMS: [i64; 91] = [
     CELL as i64,
     TICK_HZ as i64,
     ANGLE_UNITS as i64,
@@ -98,6 +144,51 @@ pub const RULE_PARAMS: [i64; 46] = [
     DM_OVERTIME as i64,
     TEAM_SIZE as i64,
     FFA_PLAYERS as i64,
+    CRATE_INTERVAL[0] as i64,
+    CRATE_INTERVAL[1] as i64,
+    CRATE_MAX_ALIVE as i64,
+    CRATE_MAX_PAIRS as i64,
+    CRATE_RADIUS as i64,
+    WEAPON_HOLD_MAX as i64,
+    WEAPON_MAX_PROJECTILES as i64,
+    WEAPON_MAX_MINES as i64,
+    TWIN_BULLETS as i64,
+    TWIN_OFFSET as i64,
+    TWIN_LIFETIME as i64,
+    SHOTGUN_SHOTS as i64,
+    SHOTGUN_PELLETS as i64,
+    SHOTGUN_SPACING as i64,
+    SHOTGUN_SPEED[0] as i64,
+    SHOTGUN_SPEED[1] as i64,
+    SHOTGUN_RADIUS as i64,
+    SHOTGUN_LIFETIME as i64,
+    SHOTGUN_COOLDOWN as i64,
+    GATLING_ROUNDS as i64,
+    GATLING_SPINUP as i64,
+    GATLING_INTERVAL[0] as i64,
+    GATLING_INTERVAL[1] as i64,
+    GATLING_SPEED as i64,
+    GATLING_RADIUS as i64,
+    GATLING_LIFETIME as i64,
+    LASER_SPEED as i64,
+    LASER_RADIUS as i64,
+    LASER_LIFETIME as i64,
+    LASER_FREEZE as i64,
+    MISSILE_SPEED as i64,
+    MISSILE_RADIUS as i64,
+    MISSILE_LIFETIME as i64,
+    MISSILE_STRAIGHT as i64,
+    MISSILE_TURN_RATE as i64,
+    MINE_COUNT as i64,
+    MINE_DROP as i64,
+    MINE_RADIUS as i64,
+    MINE_VISIBLE as i64,
+    MINE_FRAGMENTS as i64,
+    MINE_FRAGMENT_SPEED as i64,
+    MINE_FRAGMENT_RADIUS as i64,
+    MINE_FRAGMENT_LIFETIME as i64,
+    SHIELD_DURATION as i64,
+    SHIELD_RADIUS as i64,
     // Derived geometry is part of the rules too.
     WALL_HALF as i64,
     BARREL_CENTER as i64,

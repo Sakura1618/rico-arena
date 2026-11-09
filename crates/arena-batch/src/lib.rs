@@ -126,6 +126,7 @@ impl Slot {
                     mv: actions[seat * ACTION_DIM],
                     turn: actions[seat * ACTION_DIM + 1],
                     fire: actions[seat * ACTION_DIM + 2] != 0,
+                    hold: actions[seat * ACTION_DIM + 2] != 0,
                 }
                 .clamped(),
                 CONTROL_BOT => self.bots[seat].decide(&self.world, &mut self.nav, seat),

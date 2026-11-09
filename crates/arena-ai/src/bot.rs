@@ -1,14 +1,18 @@
-//! The built-in scripted opponent, `basic` version 1.
+//! The built-in scripted opponent, `basic` version 2.
 //!
 //! Every decision (each `AI_DECISION_TICKS` ticks) the bot, in order of priority:
 //! 1. backs out with a random turn if it made no progress for a while;
-//! 2. dodges the most imminent bullet whose straight-line path passes within reach;
+//! 2. dodges the most imminent projectile whose straight-line path passes within reach;
 //! 3. with a clear line to its target (the nearest enemy by path distance), turns to aim,
 //!    fires when on target and keeps a middle distance;
-//! 4. otherwise drives along the shortest grid path toward the target.
+//! 4. otherwise drives to a crate within a few cells if it has room for a weapon, or along
+//!    the shortest grid path toward the target, dropping mines on the way if it has them.
 //!
-//! It keeps at most two of its own bullets in flight, fires at most every half second and
-//! holds fire while one of its shots is already flying straight at the target.
+//! With normal bullets it keeps at most two in flight, fires at most every half second and
+//! holds fire while one of its shots is already flying straight at the target. Weapons:
+//! the gatling is held down while on target, the shotgun is fired only at close range, mines
+//! are dropped while travelling, everything else is fired like a bullet. The trigger-held
+//! flag always equals the fire flag (R-FIRE-001).
 //! It aims only straight at the target: no bank shots, no leading, no planning around its
 //! own rebounds. It decides with integers only and draws its few random choices from its
 //! own seeded stream, so games with bots replay exactly.
@@ -16,7 +20,7 @@
 use arena_core::params::{
     AI_DECISION_TICKS, BULLET_RADIUS, CELL, HALF_LENGTH, HALF_WIDTH, INPUT_LEVELS, TURN_RATE,
 };
-use arena_core::world::{Input, Phase, Tank, World};
+use arena_core::world::{shot, weapon, Input, Phase, Tank, World, HOLD};
 use arena_core::Rng;
 
 use crate::angle;
@@ -24,7 +28,7 @@ use crate::los;
 use crate::nav::{self, NavCache};
 
 /// Version of the bot's behavior. Any change to what it does bumps this.
-pub const BOT_VERSION: u32 = 1;
+pub const BOT_VERSION: u32 = 2;
 
 /// Whether a bot (or any AI) decides on the world's current tick: on every
 /// `AI_DECISION_TICKS`-th world tick once the countdown is over (R-AI-002). Inputs are
@@ -54,6 +58,10 @@ const NEAR: i64 = (3 * CELL / 2) as i64;
 const FAR: i64 = 3 * CELL as i64;
 /// Radians to angle units, times 1: 65536 / (2 pi).
 const PER_RADIAN: i64 = 10_430;
+/// Crates farther than this many cells along the grid are ignored.
+const CRATE_RANGE: u8 = 4;
+/// Decisions between mines dropped while travelling.
+const MINE_GAP: u8 = 30;
 
 #[derive(Clone, Debug)]
 pub struct BasicBot {
@@ -84,8 +92,19 @@ fn own_bullets(world: &World, seat: usize) -> i32 {
     world
         .bullets()
         .iter()
-        .filter(|b| b.owner as usize == seat)
+        .filter(|b| b.owner as usize == seat && b.kind == shot::BULLET)
         .count() as i32
+}
+
+/// An input with the trigger held exactly when firing (R-FIRE-001).
+#[inline]
+fn input(mv: i16, turn: i16, fire: bool) -> Input {
+    Input {
+        mv,
+        turn,
+        fire,
+        hold: fire,
+    }
 }
 
 impl BasicBot {
@@ -114,11 +133,7 @@ impl BasicBot {
         if self.unstick > 0 {
             self.unstick -= 1;
             self.restart_window(&me);
-            return Input {
-                mv: -FULL,
-                turn: self.unstick_turn,
-                fire: false,
-            };
+            return input(-FULL, self.unstick_turn, false);
         }
         let input = self.choose(world, nav, seat);
         self.track(&me, input.mv != 0);
@@ -164,6 +179,7 @@ impl BasicBot {
             }
         }
 
+        let held = me.arms.head();
         let mut fire = false;
         let mut sight: Option<Input> = None;
         if let Some((j, _, d2)) = target {
@@ -173,14 +189,23 @@ impl BasicBot {
                 let err = angle::diff(want, me.angle);
                 let dist = (d2 as u64).isqrt() as i64;
                 let tol = (HALF_WIDTH as i64 * PER_RADIAN / dist.max(1)).clamp(150, 3000) as i32;
-                let ready = self.fire_wait == 0 && own_bullets(world, seat) < MAX_IN_FLIGHT;
-                if err.abs() <= tol
-                    && ready
-                    && !shot_pending(world, seat, &t)
-                    && !self.teammate_in_line(world, seat, want, d2)
-                {
-                    fire = true;
-                    self.fire_wait = FIRE_GAP;
+                let clear = !self.teammate_in_line(world, seat, want, d2);
+                match held {
+                    weapon::GATLING => fire = err.abs() <= 2 * tol && clear,
+                    weapon::SHOTGUN => fire = err.abs() <= 3 * tol && dist < FAR && clear,
+                    weapon::MINE => {}
+                    _ => {
+                        let room = held != weapon::NONE || own_bullets(world, seat) < MAX_IN_FLIGHT;
+                        if err.abs() <= tol
+                            && self.fire_wait == 0
+                            && room
+                            && !shot_pending(world, seat, &t)
+                            && clear
+                        {
+                            fire = true;
+                            self.fire_wait = FIRE_GAP;
+                        }
+                    }
                 }
                 let facing = err.abs() < 8192;
                 let mv = if dist > FAR && facing {
@@ -190,28 +215,54 @@ impl BasicBot {
                 } else {
                     0
                 };
-                sight = Some(Input {
-                    mv,
-                    turn: turn_toward(err),
-                    fire,
-                });
+                sight = Some(input(mv, turn_toward(err), fire));
             }
         }
 
         if let Some((mv, turn)) = self.dodge(world, seat) {
-            return Input { mv, turn, fire };
+            return input(mv, turn, fire);
         }
-        if let Some(input) = sight {
-            return input;
+        if let Some(sight) = sight {
+            return sight;
         }
-        let Some((j, _, _)) = target else {
-            return Input::default();
-        };
-        let t = tanks[j];
-        let field = nav.field(map, j, nav::cell_at(map, t.x, t.y));
-        let goal = match nav::step_toward(map, field, here) {
-            Some(k) => nav::cell_center(here.0 + nav::DIRS[k].0, here.1 + nav::DIRS[k].1),
-            None => (t.x, t.y),
+        // A crate within reach, if there is room for its weapon (R-CRATE-005).
+        let mut crate_goal = None;
+        if me.arms.count() < HOLD && !world.crates().is_empty() {
+            let mut from_here = [nav::FAR; nav::GRID];
+            nav::bfs(map, here, &mut from_here);
+            let near = world
+                .crates()
+                .iter()
+                .map(|c| {
+                    (
+                        from_here[nav::index(c.col as i32, c.row as i32)],
+                        c.col,
+                        c.row,
+                    )
+                })
+                .filter(|&(d, ..)| d <= CRATE_RANGE)
+                .min();
+            if let Some((_, c, r)) = near {
+                crate_goal = Some((c as i32, r as i32));
+            }
+        }
+        let goal = if let Some(cell) = crate_goal {
+            let mut to_crate = [nav::FAR; nav::GRID];
+            nav::bfs(map, cell, &mut to_crate);
+            match nav::step_toward(map, &to_crate, here) {
+                Some(k) => nav::cell_center(here.0 + nav::DIRS[k].0, here.1 + nav::DIRS[k].1),
+                None => nav::cell_center(cell.0, cell.1),
+            }
+        } else {
+            let Some((j, _, _)) = target else {
+                return Input::default();
+            };
+            let t = tanks[j];
+            let field = nav.field(map, j, nav::cell_at(map, t.x, t.y));
+            match nav::step_toward(map, field, here) {
+                Some(k) => nav::cell_center(here.0 + nav::DIRS[k].0, here.1 + nav::DIRS[k].1),
+                None => (t.x, t.y),
+            }
         };
         let want = angle::atan2((goal.1 - me.y) as i64, (goal.0 - me.x) as i64);
         let err = angle::diff(want, me.angle);
@@ -222,11 +273,12 @@ impl BasicBot {
         } else {
             0
         };
-        Input {
-            mv,
-            turn: turn_toward(err),
-            fire: false,
+        // Mines go down behind while travelling.
+        let drop = held == weapon::MINE && mv == FULL && self.fire_wait == 0;
+        if drop {
+            self.fire_wait = MINE_GAP;
         }
+        input(mv, turn_toward(err), drop)
     }
 
     /// Whether a living teammate stands nearer than the target, close to the line of fire.

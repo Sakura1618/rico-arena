@@ -49,15 +49,20 @@ impl RandomPolicy {
                     2 => -1024,
                     _ => r.below(2049) as i16 - 1024,
                 };
+                // The trigger is sometimes held down for a while (the gatling reads it).
+                let hold = r.below(4) == 0;
                 self.current[i] = Input {
                     mv,
                     turn,
                     fire: false,
+                    hold,
                 };
             }
             self.hold[i] -= 1;
+            let fire = self.fire_odds != 0 && self.rng.below(self.fire_odds) == 0;
             *slot = Input {
-                fire: self.fire_odds != 0 && self.rng.below(self.fire_odds) == 0,
+                fire,
+                hold: (self.fire_odds != 0 && self.current[i].hold) || fire,
                 ..self.current[i]
             };
         }
@@ -67,7 +72,7 @@ impl RandomPolicy {
 
 /// Golden scenarios: (configuration, fire odds). Odds 0 never fires, which gives full-length
 /// rounds of driving into walls and each other.
-pub const GOLDEN: [(Config, u32); 10] = [
+pub const GOLDEN: [(Config, u32); 14] = [
     (Config::duel(false), 16),
     (Config::duel(true), 16),
     (Config::free_for_all(false), 16),
@@ -78,6 +83,11 @@ pub const GOLDEN: [(Config, u32); 10] = [
     (Config::deathmatch(2, true), 16),
     (Config::free_for_all(false), 0),
     (Config::duel(true), 0),
+    // Crates and weapons (R-CRATE-001).
+    (Config::duel(false).with_weapons(true), 16),
+    (Config::duel(true).with_weapons(true), 16),
+    (Config::free_for_all(false).with_weapons(true), 16),
+    (Config::deathmatch(4, true).with_weapons(true), 16),
 ];
 
 pub const GOLDEN_TICKS: u32 = 20_000;
@@ -104,4 +114,36 @@ pub fn golden_hash(index: usize) -> u64 {
         }
     }
     h.word(world.state_hash()).finish()
+}
+
+/// Puts up to four crates, of rotating kinds, on cells next to the tanks, so that random
+/// play reaches the weapons before the round ends. With `spawning` off no further crates are
+/// drawn: crate draws are exempt from the mirror invariant (R-CRATE-006), so symmetry checks
+/// run on fixed crates. Does nothing with weapons off.
+pub fn seed_crates(w: &mut World, salt: u64, spawning: bool) {
+    use crate::params::CELL;
+    use crate::world::{weapon, Crate, MAX_CRATES};
+    if !w.config().weapons {
+        return;
+    }
+    let map = *w.map();
+    let mut crates = [Crate::default(); MAX_CRATES];
+    let mut n = 0;
+    for r in 0..map.rows {
+        for c in 0..map.cols {
+            let next_to_a_tank = w
+                .tanks()
+                .iter()
+                .any(|t| ((t.x / CELL) - c).abs() + ((t.y / CELL) - r).abs() == 1);
+            if n < MAX_CRATES && map.cell(c, r) && next_to_a_tank {
+                crates[n] = Crate {
+                    col: c as u8,
+                    row: r as u8,
+                    weapon: 1 + ((salt + n as u64) % weapon::KINDS as u64) as u8,
+                };
+                n += 1;
+            }
+        }
+    }
+    w.set_crates(&crates[..n], spawning);
 }

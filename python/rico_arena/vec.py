@@ -65,8 +65,9 @@ class VecArena:
         threads: int = 0,
         reward: str | dict = "winloss-v1",
         buffers: dict | None = None,
+        weapons: bool = False,
     ):
-        self.env = BatchEnv(mode, num_envs, seed, symmetric, players, threads)
+        self.env = BatchEnv(mode, num_envs, seed, symmetric, players, threads, weapons)
         self.mode = mode
         self.num_envs = num_envs
         self.players = self.env.players

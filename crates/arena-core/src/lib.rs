@@ -1,4 +1,4 @@
-//! Deterministic integer game kernel. Implements `docs/rulebook/rulebook-v1.md`.
+//! Deterministic integer game kernel. Implements `docs/rulebook/rulebook-v2.md`.
 //!
 //! Integer arithmetic only: no floats, no clocks, no platform randomness. All timing is in
 //! ticks of 1/60 s; lengths are in units of 2^-20 cell; angles are 16-bit.
@@ -19,7 +19,7 @@ pub use rng::{round_seed, Rng};
 pub use world::{Bullet, Config, Events, Input, Mode, Outcome, Phase, Tank, World};
 
 /// Bumped whenever a change can alter a simulation result.
-pub const KERNEL_VERSION: u32 = 2;
+pub const KERNEL_VERSION: u32 = 3;
 
 /// Hash of the kernel version, every kernel parameter and the sine table (R-TICK-004).
 pub const RULES_HASH: u64 = hash::rules_hash();

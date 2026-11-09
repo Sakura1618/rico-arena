@@ -56,7 +56,7 @@ pub fn action(mv: i32, turn: i32, fire: bool) -> Action {
 }
 
 /// Bytes of the message buffer shared with the host.
-pub const BUFFER_SIZE: usize = 640;
+pub const BUFFER_SIZE: usize = 12_288;
 const _: () = assert!(BUFFER_SIZE >= Start::SIZE && BUFFER_SIZE >= State::SIZE);
 
 /// The message buffer: the host writes `Start` and `State` here, the bot its `Action`.

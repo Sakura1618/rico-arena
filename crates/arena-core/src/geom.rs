@@ -7,7 +7,7 @@
 use crate::map::Map;
 use crate::params::{
     BARREL_CENTER, BARREL_HALF_LENGTH, BARREL_HALF_WIDTH, BARREL_REACH, BULLET_RADIUS, HALF_LENGTH,
-    HALF_WIDTH, ROT_PUSH_CAP, TANK_REACH, WALL_HALF,
+    HALF_WIDTH, ROT_PUSH_CAP, SHIELD_RADIUS, TANK_REACH, WALL_HALF,
 };
 use crate::trig::{cos, sin};
 
@@ -460,12 +460,25 @@ fn box_entry(px: i64, py: i64, dx: i64, dy: i64, b: &Aabb) -> Option<(Frac, bool
 /// Moves a point by `(rx, ry)`, reflecting off walls inflated by the bullet radius
 /// (R-BULLET-004). Reflections also flip `v`. Returns the path.
 pub fn trace(map: &Map, x: &mut i32, y: &mut i32, rx: i32, ry: i32, v: &mut (i32, i32)) -> Path {
+    trace_r(map, x, y, rx, ry, v, BULLET_RADIUS)
+}
+
+/// [`trace`] for a projectile of radius `radius` (R-WPN-003).
+pub fn trace_r(
+    map: &Map,
+    x: &mut i32,
+    y: &mut i32,
+    rx: i32,
+    ry: i32,
+    v: &mut (i32, i32),
+    radius: i32,
+) -> Path {
     let mut path = Path {
         segs: [Seg::default(); MAX_SEGS],
         len: 0,
     };
     let (mut rx, mut ry) = (rx as i64, ry as i64);
-    let r = BULLET_RADIUS as i64;
+    let r = radius as i64;
     while (rx != 0 || ry != 0) && path.len < MAX_SEGS {
         let (px, py) = (*x as i64, *y as i64);
         let (ex, ey) = (px + rx, py + ry);
@@ -535,6 +548,34 @@ pub fn trace(map: &Map, x: &mut i32, y: &mut i32, rx: i32, ry: i32, v: &mut (i32
         }
     }
     path
+}
+
+/// Moves a point of radius `radius` by `(dx, dy)` and stops where it would first touch a
+/// wall (no reflection); the stop point is truncated toward the start, so it stays outside.
+pub fn sweep_point(map: &Map, x: i32, y: i32, dx: i32, dy: i32, radius: i32) -> (i32, i32) {
+    let (px, py, dx, dy, r) = (x as i64, y as i64, dx as i64, dy as i64, radius as i64);
+    let (ex, ey) = (px + dx, py + dy);
+    let walls = map.walls_in(
+        px.min(ex) - r,
+        px.max(ex) + r,
+        py.min(ey) - r,
+        py.max(ey) + r,
+    );
+    let mut best: Option<Frac> = None;
+    for w in walls.as_slice() {
+        if let Some((t, _, _)) = box_entry(px, py, dx, dy, &w.inflate(r)) {
+            if best.is_none_or(|b| t.lt(b)) {
+                best = Some(t);
+            }
+        }
+    }
+    match best {
+        None => (ex as i32, ey as i32),
+        Some(t) => (
+            (px + (dx as i128 * t.num / t.den) as i64) as i32,
+            (py + (dy as i128 * t.num / t.den) as i64) as i32,
+        ),
+    }
 }
 
 /// Point in a tank's local frame (x along the barrel), truncated toward zero.
@@ -653,9 +694,9 @@ fn toi_rect(
     best
 }
 
-/// Earliest time along `seg` at which the bullet touches the tank, if it does.
-fn seg_toi(seg: &Seg, tx: i32, ty: i32, angle: u16) -> Option<Frac> {
-    let reach = (TANK_REACH + BULLET_RADIUS) as i64;
+/// Earliest time along `seg` at which a projectile of radius `radius` touches the tank.
+fn seg_toi(seg: &Seg, tx: i32, ty: i32, angle: u16, radius: i32) -> Option<Frac> {
+    let reach = (TANK_REACH + radius) as i64;
     let (tx, ty) = (tx as i64, ty as i64);
     let (x0, y0, x1, y1) = (seg.x0 as i64, seg.y0 as i64, seg.x1 as i64, seg.y1 as i64);
     if x0.min(x1) - tx >= reach
@@ -668,7 +709,7 @@ fn seg_toi(seg: &Seg, tx: i32, ty: i32, angle: u16) -> Option<Frac> {
     let (c, s) = (cos(angle) as i64, sin(angle) as i64);
     let (ax, ay) = to_local(x0, y0, tx, ty, c, s);
     let (bx, by) = to_local(x1, y1, tx, ty, c, s);
-    let r = BULLET_RADIUS as i64;
+    let r = radius as i64;
     let mut best: Option<Frac> = None;
     for rect in &RECTS {
         if let Some(t) = toi_rect(ax, ay, bx - ax, by - ay, rect, r) {
@@ -683,26 +724,85 @@ fn seg_toi(seg: &Seg, tx: i32, ty: i32, angle: u16) -> Option<Frac> {
 /// Tanks (bit mask) first touched along `path` (R-BULLET-006, R-BULLET-007). `targets`
 /// lists (seat, x, y, angle) of the tanks that can be hit.
 pub fn first_hit(path: &Path, targets: &[(u8, i32, i32, u16)]) -> u8 {
+    first_hit_r(path, targets, BULLET_RADIUS, &[]).0
+}
+
+/// What a projectile of radius `radius` meets first along `path`: (tanks hit, shields
+/// entered), as seat masks. `shields` lists (seat, x, y) of shield circles the projectile
+/// started outside of; entering one absorbs the projectile (R-WPN-010). Tanks touched at
+/// the same instant as a shield is entered are still hit.
+pub fn first_hit_r(
+    path: &Path,
+    targets: &[(u8, i32, i32, u16)],
+    radius: i32,
+    shields: &[(u8, i32, i32)],
+) -> (u8, u8) {
     for seg in path.as_slice() {
         let mut best: Option<Frac> = None;
-        let mut mask = 0u8;
-        for &(seat, x, y, angle) in targets {
-            if let Some(t) = seg_toi(seg, x, y, angle) {
-                match best {
-                    Some(b) if b.lt(t) => {}
-                    Some(b) if b.eq(t) => mask |= 1 << seat,
-                    _ => {
-                        best = Some(t);
-                        mask = 1 << seat;
-                    }
+        let (mut mask, mut smask) = (0u8, 0u8);
+        let mut take = |t: Frac, bit: u8, shield: bool| match best {
+            Some(b) if b.lt(t) => {}
+            Some(b) if b.eq(t) => {
+                if shield {
+                    smask |= bit
+                } else {
+                    mask |= bit
                 }
             }
+            _ => {
+                best = Some(t);
+                (mask, smask) = if shield { (0, bit) } else { (bit, 0) };
+            }
+        };
+        for &(seat, x, y, angle) in targets {
+            if let Some(t) = seg_toi(seg, x, y, angle, radius) {
+                take(t, 1 << seat, false);
+            }
         }
-        if mask != 0 {
-            return mask;
+        for &(seat, x, y) in shields {
+            if let Some(t) = circle_entry(seg, x, y, SHIELD_RADIUS) {
+                take(t, 1 << seat, true);
+            }
+        }
+        if mask != 0 || smask != 0 {
+            return (mask, smask);
         }
     }
-    0
+    (0, 0)
+}
+
+/// Earliest t in [0, 1] at which the point moving along `seg` enters the open disk of
+/// radius `r` around (cx, cy); a point already inside at t = 0 does not enter.
+fn circle_entry(seg: &Seg, cx: i32, cy: i32, r: i32) -> Option<Frac> {
+    let (wx, wy) = ((seg.x0 - cx) as i128, (seg.y0 - cy) as i128);
+    let (dx, dy) = ((seg.x1 - seg.x0) as i128, (seg.y1 - seg.y0) as i128);
+    let r = r as i128;
+    let c = wx * wx + wy * wy - r * r;
+    if c < 0 {
+        return None;
+    }
+    let a2 = dx * dx + dy * dy;
+    if a2 == 0 {
+        return None;
+    }
+    let b = wx * dx + wy * dy;
+    let disc = b * b - a2 * c;
+    if disc <= 0 {
+        return None;
+    }
+    // Entry time n1 / a2, rounded up so that the point is inside (or on the edge) by then.
+    let root = (disc as u128).isqrt() as i128;
+    let n1 = -b - root;
+    if n1 < 0 || n1 > a2 || -b + root <= 0 {
+        return None;
+    }
+    Some(Frac { num: n1, den: a2 })
+}
+
+/// Whether the point (px, py) lies strictly inside the disk of radius `r` around (cx, cy).
+pub fn in_disk(px: i32, py: i32, cx: i32, cy: i32, r: i32) -> bool {
+    let (dx, dy) = ((px - cx) as i64, (py - cy) as i64);
+    dx * dx + dy * dy < (r as i64) * (r as i64)
 }
 
 /// Whether the wall box `w` contains the bullet center after inflation by the radius.
@@ -832,7 +932,7 @@ mod tests {
             x1: (start + 4000) as i32,
             y1: ty,
         };
-        let t = seg_toi(&seg, tx, ty, 32_768).unwrap();
+        let t = seg_toi(&seg, tx, ty, 32_768, BULLET_RADIUS).unwrap();
         assert!(t.eq(Frac { num: 1, den: 4 }), "{t:?}");
     }
 

@@ -6,7 +6,7 @@ use arena_core::check::{
 };
 use arena_core::params::*;
 use arena_core::rng::{mix, round_seed};
-use arena_core::scenario::{golden_hash, RandomPolicy};
+use arena_core::scenario::{golden_hash, seed_crates, RandomPolicy};
 use arena_core::world::MAX_TANKS;
 use arena_core::{Config, Input, Mode, Outcome, Phase, World};
 
@@ -25,7 +25,15 @@ fn all_configs() -> Vec<Config> {
         v.push(Config::deathmatch(p, false));
         v.push(Config::deathmatch(p, true));
     }
+    let with: Vec<Config> = v.iter().map(|c| c.with_weapons(true)).collect();
+    v.extend(with);
     v
+}
+
+/// Round configurations with crates and weapons (deathmatch respawns are random draws and
+/// do not mirror, R-INV-004).
+fn weapon_configs() -> Vec<Config> {
+    ROUND_CONFIGS.iter().map(|c| c.with_weapons(true)).collect()
 }
 
 #[test]
@@ -56,8 +64,10 @@ where
     H: Fn(&World) -> World,
 {
     let mut a = World::new(config, round_seed(seed, 0));
+    seed_crates(&mut a, seed, false);
     let mut b = transform(&a);
-    let mut policy = RandomPolicy::new(mix(seed));
+    let odds = if config.weapons { 30 } else { 16 };
+    let mut policy = RandomPolicy::with_fire_odds(mix(seed), odds);
     while !a.is_over() {
         let inputs = policy.inputs(a.players());
         a.step(&inputs);
@@ -93,9 +103,32 @@ fn mirror_top_bottom() {
     }
 }
 
+// Weapons create several projectiles at once (twin barrels, pellets, fragments) in a fixed
+// order, so mirrored runs are compared with ids cleared.
+#[test]
+fn mirror_left_right_with_weapons() {
+    for config in weapon_configs() {
+        for seed in 300..340 {
+            lockstep(config, seed, mirror_x, mirror_inputs, normalized);
+        }
+    }
+}
+
+#[test]
+fn mirror_top_bottom_with_weapons() {
+    for config in weapon_configs() {
+        for seed in 400..440 {
+            lockstep(config, seed, mirror_y, mirror_inputs, normalized);
+        }
+    }
+}
+
 #[test]
 fn seat_permutation() {
-    for config in ROUND_CONFIGS {
+    for config in ROUND_CONFIGS
+        .into_iter()
+        .chain(ROUND_CONFIGS.map(|c| c.with_weapons(true)))
+    {
         let perms: &[[usize; MAX_TANKS]] = match config.mode {
             Mode::Duel => &[[1, 0, 2, 3]],
             // Team mode: permutations that keep each team on one seat parity.
@@ -141,6 +174,7 @@ fn countdown_ignores_input() {
             mv: 1024,
             turn: 1024,
             fire: true,
+            hold: false,
         };
         2
     ];
@@ -176,6 +210,7 @@ fn fire_cap_and_lifetime() {
                 mv: 0,
                 turn: 0,
                 fire: t % 2 == 0,
+                hold: false,
             };
             w.step(&inputs);
             let mine = w.bullets().iter().filter(|b| b.owner == 0).count();
@@ -281,6 +316,7 @@ fn moving_after_firing_never_catches_the_bullet() {
                     mv,
                     turn,
                     fire: true,
+                    hold: false,
                 },
                 idle,
             ]);
@@ -298,6 +334,7 @@ fn moving_after_firing_never_catches_the_bullet() {
                         mv: -1024,
                         turn: 0,
                         fire: false,
+                        hold: false,
                     },
                     idle,
                 ]);
@@ -312,6 +349,7 @@ fn moving_after_firing_never_catches_the_bullet() {
                         mv,
                         turn,
                         fire: false,
+                        hold: false,
                     },
                     idle,
                 ]);

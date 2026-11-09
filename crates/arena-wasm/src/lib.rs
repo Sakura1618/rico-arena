@@ -8,13 +8,22 @@
 //! ```text
 //!   0 tick        1 phase       2 timer      3 play_ticks  4 overtime_ticks
 //!   5 outcome (-2 pending, -1 draw, else winning side)    6 cols  7 rows
-//!   8 players     9 bullets    10 destroyed 11 fired      12 respawned
-//!  13 mode       14 symmetric  15 killers: 4 bits per destroyed seat v at 4v (bit k: seat
-//!                                k's bullet), bounce hits at bits 16..20
+//!   8 players     9 projectiles 10 destroyed 11 fired     12 respawned
+//!  13 mode       14 flags (1 symmetric, 2 weapons)
+//!  15 killers: 4 bits per destroyed seat v at 4v (bit k: seat k's projectile), bounce
+//!     hits at bits 16..20
 //!  16..32  active cells per row     32..49  horizontal walls per line
 //!  49..65  vertical walls per row
-//!  65..97  tanks, 8 each: x, y, angle, alive, side, respawn, score, 0
-//!  97..257 bullets, 8 each: id, x, y, vx, vy, life, owner, armed
+//!  65..97  tanks, 8 each: x, y, angle, alive, side, respawn, score,
+//!          stored weapons (4 bits per slot, first in use)
+//!  97..113 tank weapons, 4 each: uses left (8 bits per slot), shield ticks,
+//!          laser freeze | shotgun cooldown << 8, gatling ticks held | rounds << 16
+//! 113 crates  114 mines  115 picked | absorbed << 8 | exploded << 16 | spawned << 24
+//! 116 ticks to the next crate draw
+//! 117..133 crates, 4 each: col, row, weapon, 0
+//! 133..325 mines, 4 each: id, x, y, owner | state << 8 | visible << 16
+//! 325..3397 projectiles, 8 each: id, x, y, vx, vy, life,
+//!          owner | armed << 8 | kind << 16, heading
 //! ```
 //!
 //! Bytes go in through `arena_in(len)` (the page writes `len` bytes at the returned
@@ -25,7 +34,7 @@ use arena_ai::bot::{decides_now, BasicBot};
 use arena_ai::nav::NavCache;
 use arena_ai::scenario::bot_seed;
 use arena_core::scenario::{golden_hash, GOLDEN};
-use arena_core::world::{Input, MAX_BULLETS, MAX_TANKS};
+use arena_core::world::{Input, HOLD, MAX_BULLETS, MAX_CRATES, MAX_MINES, MAX_TANKS};
 use arena_core::{Config, Mode, World, KERNEL_VERSION, RULES_HASH};
 use arena_policy::{Policy, PolicyBot};
 use arena_proto::world::{start_message, state_message};
@@ -33,12 +42,13 @@ use arena_proto::{Action, Start, State, API_VERSION};
 use arena_replay::{Cadence, Playback, Recorder, Replay};
 use std::cell::RefCell;
 
-pub const SNAP_LEN: usize = 257;
+pub const SNAP_LEN: usize = 325 + 8 * MAX_BULLETS;
+const _: () = assert!(MAX_CRATES == 4 && MAX_MINES == 48 && HOLD == 3);
 
 thread_local! {
     static WORLD: RefCell<Option<World>> = const { RefCell::new(None) };
     static SEED: RefCell<u64> = const { RefCell::new(0) };
-    static INPUTS: RefCell<[Input; MAX_TANKS]> = const { RefCell::new([Input { mv: 0, turn: 0, fire: false }; MAX_TANKS]) };
+    static INPUTS: RefCell<[Input; MAX_TANKS]> = const { RefCell::new([Input { mv: 0, turn: 0, fire: false, hold: false }; MAX_TANKS]) };
     static SNAP: RefCell<[i32; SNAP_LEN]> = const { RefCell::new([0; SNAP_LEN]) };
     static IN: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static OUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
@@ -120,7 +130,10 @@ pub extern "C" fn arena_api_version() -> u32 {
 /// Kernel constants the page needs for drawing and timing, so it never duplicates them.
 /// 0 half length, 1 half width, 2 barrel reach, 3 barrel half width, 4 bullet radius,
 /// 5 wall thickness, 6 cell, 7 countdown, 8 end delay, 9 round timeout,
-/// 10 deathmatch duration, 11 bullet lifetime, 12 input levels, 13 respawn delay.
+/// 10 deathmatch duration, 11 bullet lifetime, 12 input levels, 13 respawn delay,
+/// 14 crate radius, 15 shield radius, 16 mine radius, 17 shield duration, 18 pellet radius,
+/// 19 gatling radius, 20 laser radius, 21 missile radius, 22 fragment radius,
+/// 23 twin offset, 24 mine visible ticks, 25 laser lifetime, 26 laser speed.
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "C" fn arena_param(id: u32) -> i32 {
@@ -140,6 +153,19 @@ pub extern "C" fn arena_param(id: u32) -> i32 {
         11 => BULLET_LIFETIME,
         12 => INPUT_LEVELS,
         13 => DM_RESPAWN_DELAY,
+        14 => CRATE_RADIUS,
+        15 => SHIELD_RADIUS,
+        16 => MINE_RADIUS,
+        17 => SHIELD_DURATION,
+        18 => SHOTGUN_RADIUS,
+        19 => GATLING_RADIUS,
+        20 => LASER_RADIUS,
+        21 => MISSILE_RADIUS,
+        22 => MINE_FRAGMENT_RADIUS,
+        23 => TWIN_OFFSET,
+        24 => MINE_VISIBLE,
+        25 => LASER_LIFETIME,
+        26 => LASER_SPEED,
         _ => 0,
     }
 }
@@ -171,16 +197,17 @@ fn mode_of(mode: u32) -> Mode {
     }
 }
 
-/// Starts a round. mode: 0 duel, 1 free-for-all, 2 teams, 3 deathmatch. Returns 0 on
-/// success, 1 if the configuration is invalid. Recording of the round's replay (every
-/// tick's inputs, format 2) starts here.
+/// Starts a round. mode: 0 duel, 1 free-for-all, 2 teams, 3 deathmatch; flags: 1 symmetric
+/// map, 2 crates and weapons. Returns 0 on success, 1 if the configuration is invalid.
+/// Recording of the round's replay (every tick's inputs, format 2) starts here.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "C" fn arena_new(mode: u32, players: u32, symmetric: u32, seed: u64) -> u32 {
+pub extern "C" fn arena_new(mode: u32, players: u32, flags: u32, seed: u64) -> u32 {
     let config = Config {
         mode: mode_of(mode),
         players: players.min(255) as u8,
-        symmetric: symmetric != 0,
+        symmetric: flags & 1 != 0,
+        weapons: flags & 2 != 0,
     };
     if !config.is_valid() {
         return 1;
@@ -213,16 +240,18 @@ pub extern "C" fn arena_new(mode: u32, players: u32, symmetric: u32, seed: u64) 
     0
 }
 
-/// Sets a seat's input; move and turn are already quantized to -1024 ..= 1024.
+/// Sets a seat's input; move and turn are already quantized to -1024 ..= 1024. `fire` is
+/// the press this tick, `hold` whether the key is down (R-FIRE-001).
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "C" fn arena_input(seat: u32, mv: i32, turn: i32, fire: u32) {
+pub extern "C" fn arena_input(seat: u32, mv: i32, turn: i32, fire: u32, hold: u32) {
     if (seat as usize) < MAX_TANKS {
         INPUTS.with(|i| {
             i.borrow_mut()[seat as usize] = Input {
                 mv: mv.clamp(-1024, 1024) as i16,
                 turn: turn.clamp(-1024, 1024) as i16,
                 fire: fire != 0,
+                hold: hold != 0 || fire != 0,
             }
         });
     }
@@ -319,7 +348,7 @@ fn fill(w: &World, s: &mut [i32; SNAP_LEN]) {
         e.fired as i32,
         e.respawned as i32,
         w.config().mode as i32,
-        w.config().symmetric as i32,
+        w.config().symmetric as i32 | (w.config().weapons as i32) << 1,
         killers,
     ];
     s[..16].copy_from_slice(&head);
@@ -331,8 +360,19 @@ fn fill(w: &World, s: &mut [i32; SNAP_LEN]) {
         s[32 + r] = map.hwall[r] as i32;
     }
     for (i, t) in w.tanks().iter().enumerate() {
+        let a = &t.arms;
+        let held = a
+            .held
+            .iter()
+            .enumerate()
+            .fold(0, |m, (k, &h)| m | (h as i32) << (4 * k));
+        let ammo = a
+            .ammo
+            .iter()
+            .enumerate()
+            .fold(0, |m, (k, &n)| m | (n as i32) << (8 * k));
         let o = 65 + 8 * i;
-        s[o..o + 7].copy_from_slice(&[
+        s[o..o + 8].copy_from_slice(&[
             t.x,
             t.y,
             t.angle as i32,
@@ -340,10 +380,38 @@ fn fill(w: &World, s: &mut [i32; SNAP_LEN]) {
             t.side as i32,
             t.respawn as i32,
             t.score,
+            held,
+        ]);
+        let o = 97 + 4 * i;
+        s[o..o + 4].copy_from_slice(&[
+            ammo,
+            a.shield as i32,
+            a.freeze as i32 | (a.cooldown as i32) << 8,
+            a.gun as i32 | (a.burst as i32) << 16,
+        ]);
+    }
+    s[113] = w.crates().len() as i32;
+    s[114] = w.mines().len() as i32;
+    s[115] = e.picked as i32
+        | (e.absorbed as i32) << 8
+        | (e.exploded as i32) << 16
+        | (e.spawned as i32) << 24;
+    s[116] = w.crate_timer().min(i32::MAX as u32) as i32;
+    for (k, c) in w.crates().iter().enumerate() {
+        let o = 117 + 4 * k;
+        s[o..o + 3].copy_from_slice(&[c.col as i32, c.row as i32, c.weapon as i32]);
+    }
+    for (k, m) in w.mines().iter().enumerate() {
+        let o = 133 + 4 * k;
+        s[o..o + 4].copy_from_slice(&[
+            m.id as i32,
+            m.x,
+            m.y,
+            m.owner as i32 | (m.state as i32) << 8 | (m.visible() as i32) << 16,
         ]);
     }
     for (k, b) in w.bullets().iter().enumerate().take(MAX_BULLETS) {
-        let o = 97 + 8 * k;
+        let o = 325 + 8 * k;
         s[o..o + 8].copy_from_slice(&[
             b.id as i32,
             b.x,
@@ -351,8 +419,8 @@ fn fill(w: &World, s: &mut [i32; SNAP_LEN]) {
             b.vx,
             b.vy,
             b.life as i32,
-            b.owner as i32,
-            b.armed as i32,
+            b.owner as i32 | (b.armed as i32) << 8 | (b.kind as i32) << 16,
+            b.heading as i32,
         ]);
     }
 }
@@ -484,6 +552,7 @@ pub extern "C" fn arena_action(seat: u32) -> u32 {
         mv: a.r#move,
         turn: a.turn,
         fire: a.fire != 0,
+        hold: a.fire != 0,
     };
     if !input.is_valid() {
         return 2;
