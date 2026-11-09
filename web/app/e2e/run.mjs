@@ -114,14 +114,15 @@ for (const theme of THEMES) {
     await p.keyboard.up('KeyD');
     const b = await p.evaluate(() => ({ ...window.__game.lastView.cur.tanks[0], cell: window.__game.k.P.cell }));
     check(`${theme} play: keyboard drives 1P`, Math.hypot(b.x - a.x, b.y - a.y) > b.cell * 0.05 && b.angle !== a.angle, { moved: (Math.hypot(b.x - a.x, b.y - a.y) / b.cell).toFixed(2), turned: b.angle - a.angle });
-    // weapons (rulebook v2): crates next to the tanks at the start of every round, so two
+    // weapons (rulebook v2): crates next to the tanks at the start of every round, so four
     // built-in bots reach them before the round ends; they pick them up and fire them
-    await p.selectOption('select[data-seat="0"]', 'builtin');
+    await p.selectOption('#mode', 'ffa');
+    for (let s = 0; s < 4; s++) await p.selectOption(`select[data-seat="${s}"]`, 'builtin');
     const arms = await p.evaluate(async () => {
       const g = window.__game, kinds = new Set(), held = new Set();
       let last = -1, hud = false;
       const t0 = performance.now();
-      while (performance.now() - t0 < 12000) {
+      while (performance.now() - t0 < 20000) {
         await new Promise((r) => requestAnimationFrame(r));
         const s = g.lastView.cur;
         if (s.phase === 1 && s.playTicks < 10 && g.match.round !== last) {
