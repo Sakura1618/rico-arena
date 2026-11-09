@@ -1,0 +1,173 @@
+<title>RicoArena 霓虹</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Silkscreen:wght@400;700&family=Noto+Sans+SC:wght@500;700&display=swap">
+<style>
+  /* Layout: an arcade cabinet. A lit marquee scoreboard across the top, the playfield
+     behind glass in the middle, the control deck along the bottom. */
+  :root {
+    --night: #0a0720;
+    --night-2: #150e38;
+    --glass: #06041a;
+    --tube: #efeaff;
+    --tube-glow: #6c58ff;
+    --hud: #f4efff;
+    --hud-dim: rgba(244, 239, 255, 0.58);
+    --p1: #23e6ff;
+    --p2: #ff3c9c;
+    --p3: #ffb23d;
+    --p4: #5effb3;
+    --marquee: "Bungee", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    --led: "Silkscreen", "Noto Sans SC", "Microsoft YaHei", monospace;
+    --label: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    color-scheme: dark;
+  }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: radial-gradient(120% 90% at 50% 0%, var(--night-2), var(--night) 60%, #05031a);
+    color: var(--hud);
+    font: 500 14px/1.45 var(--label);
+  }
+  .cab {
+    box-sizing: border-box;
+    height: 100%;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: 12px;
+    padding-block: 12px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  .marquee {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    flex-wrap: wrap;
+    padding: 10px 16px;
+    border: 2px solid var(--tube-glow);
+    border-radius: 6px;
+    background: linear-gradient(180deg, rgba(108, 88, 255, 0.16), rgba(108, 88, 255, 0.04));
+    box-shadow: 0 0 18px rgba(108, 88, 255, 0.45), inset 0 0 16px rgba(108, 88, 255, 0.25);
+  }
+  .brand {
+    margin: 0;
+    font: 400 24px/1 var(--marquee);
+    letter-spacing: 0.04em;
+    color: var(--tube);
+    text-shadow: 0 0 6px var(--tube-glow), 0 0 18px var(--tube-glow);
+  }
+  .brand small { font: 400 12px/1 var(--led); letter-spacing: 0.18em; color: var(--hud-dim); text-shadow: none; margin-left: 10px; }
+  .board { display: flex; gap: 10px; flex-wrap: wrap; margin-left: auto; }
+  .cell {
+    min-width: 72px;
+    padding: 4px 10px 6px;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    background: rgba(6, 4, 26, 0.7);
+    box-shadow: 0 0 10px -2px currentColor, inset 0 0 8px -4px currentColor;
+    display: grid;
+    gap: 2px;
+  }
+  .cell .tag { font: 700 10px/1.1 var(--led); letter-spacing: 0.12em; opacity: 0.85; }
+  .cell .num { font: 700 24px/1 var(--led); color: var(--hud); text-shadow: 0 0 8px currentColor; font-variant-numeric: tabular-nums; }
+  .cell.meta { color: var(--hud-dim); }
+  .playfield {
+    position: relative;
+    min-height: 0;
+    min-width: 0;
+    border-radius: 10px;
+    background: var(--glass);
+    box-shadow: 0 0 0 2px #1c1450, 0 0 40px rgba(108, 88, 255, 0.18);
+    overflow: hidden;
+  }
+  canvas#view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .playfield::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+      repeating-linear-gradient(180deg, rgba(0, 0, 0, 0) 0 2px, rgba(0, 0, 0, 0.16) 2px 3px),
+      radial-gradient(120% 100% at 50% 50%, rgba(0, 0, 0, 0) 60%, rgba(0, 0, 0, 0.55));
+  }
+  .banner { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 2; }
+  .count {
+    font: 400 132px/1 var(--marquee);
+    color: var(--tube);
+    text-shadow: 0 0 10px var(--tube-glow), 0 0 40px var(--tube-glow), 0 0 80px var(--tube-glow);
+    animation: pulse 1s ease-out infinite;
+  }
+  @keyframes pulse { from { transform: scale(1.18); opacity: 1; } to { transform: scale(0.92); opacity: 0.75; } }
+  .result {
+    text-align: center;
+    padding: 14px 28px 18px;
+    border: 2px solid currentColor;
+    border-radius: 8px;
+    background: rgba(6, 4, 26, 0.82);
+    box-shadow: 0 0 24px currentColor, inset 0 0 18px -6px currentColor;
+    animation: flash 0.45s steps(2, end) 3;
+  }
+  .result small { display: block; font: 700 12px/1.4 var(--led); letter-spacing: 0.24em; color: var(--hud-dim); }
+  .result strong { display: block; font: 400 40px/1.15 var(--marquee); color: var(--hud); text-shadow: 0 0 12px currentColor; }
+  @keyframes flash { 50% { box-shadow: none; border-color: transparent; } }
+  .deck {
+    display: flex;
+    gap: 10px 14px;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    border-radius: 6px;
+    background: rgba(21, 14, 56, 0.85);
+    border: 1px solid #2a1f6e;
+  }
+  .deck label { display: flex; align-items: center; gap: 8px; font: 700 12px/1 var(--label); color: var(--hud-dim); }
+  select, button {
+    appearance: none;
+    font: 700 13px/1 var(--label);
+    color: var(--hud);
+    background: #0d0930;
+    border: 1px solid var(--tube-glow);
+    border-radius: 4px;
+    padding: 9px 12px;
+    cursor: pointer;
+    box-shadow: 0 0 8px -2px var(--tube-glow);
+  }
+  button:hover, select:hover { box-shadow: 0 0 14px var(--tube-glow); }
+  button:focus-visible, select:focus-visible { outline: 2px solid var(--p3); outline-offset: 2px; }
+  .keys { margin-left: auto; font: 500 12px/1.6 var(--label); color: var(--hud-dim); }
+  .keys b { font: 700 11px/1 var(--led); color: var(--p1); letter-spacing: 0.06em; }
+  .note { width: 100%; margin: 0; font: 500 12px/1.4 var(--label); color: var(--p3); }
+  @media (max-width: 760px) {
+    .cab { height: auto; grid-template-rows: auto auto auto; }
+    .playfield { aspect-ratio: 4 / 3; max-width: 100%; }
+    .board { margin-left: 0; }
+    .keys { margin-left: 0; }
+    .count { font-size: 88px; }
+    .result strong { font-size: 28px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .count, .result { animation: none; }
+  }
+</style>
+<div class="cab">
+  <header class="marquee">
+    <h1 class="brand">RicoArena<small>方案 B · 霓虹</small></h1>
+    <div class="board" id="board" aria-live="off"></div>
+  </header>
+  <main class="playfield" id="stage">
+    <canvas id="view" aria-label="对战场地"></canvas>
+    <div class="banner" id="banner" hidden></div>
+  </main>
+  <footer class="deck">
+    <label for="mode">模式 <select id="mode"><option value="duel">单挑</option><option value="ffa">四人混战</option></select></label>
+    <label for="who">谁来打 <select id="who"><option value="solo">你 vs 电脑</option><option value="duo">双人同屏</option><option value="watch">观战</option></select></label>
+    <button id="restart" type="button">重新开始</button>
+    <button id="pause" type="button" aria-pressed="false">暂停</button>
+    <span class="keys"><b>1P</b> W S 前后 · A D 转向 · 空格开火　<b>2P</b> 方向键 · 回车开火　<b>P</b> 暂停</span>
+    <p class="note" id="touch" hidden>手机上先观战；亲自上场需要键盘。</p>
+  </footer>
+</div>
+<!--APP-->

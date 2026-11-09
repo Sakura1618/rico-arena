@@ -4,8 +4,18 @@
     {
       "name": "debug-page",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["scripts/serve-debug.mjs"],
+      "runtimeArgs": [
+        "scripts/serve-debug.mjs"
+      ],
       "port": 8765
+    },
+    {
+      "name": "style-pages",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "scripts/serve-styles.mjs"
+      ],
+      "port": 8766
     }
   ]
 }

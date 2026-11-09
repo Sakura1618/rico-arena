@@ -116,6 +116,18 @@ cargo run --release -p arena-botrt --example wasm_rate -- runs/js-record sdk/rus
 
 `bench.mjs` 给出插桩前后每次决策的耗时、插桩开销和每微秒 gas，`wasm_rate` 给出每微秒 fuel。`node runtime/js/calibrate.mjs` 是合成负载，比真实 bot 高好几倍，只作参考。
 
+## G3 视觉样式
+
+三套可交互的视觉方案（`web/styles/blueprint`、`neon`、`diorama`）共用 `web/styles/engine.js`，它负责运行内核、读取输入、推进回合。构建后在本地预览：
+
+```bash
+node scripts/build-style-pages.mjs
+```
+
+```bash
+node scripts/serve-styles.mjs
+```
+
 ## Python 与训练
 
 训练环境在 WSL2（Ubuntu 24.04，`~/rico-venv`，PyTorch + CUDA）。Python 包是一个独立的 Cargo 工作区，用 maturin 构建；把目标目录放在 Linux 文件系统里会快很多：

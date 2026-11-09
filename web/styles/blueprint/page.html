@@ -1,0 +1,204 @@
+<title>RicoArena 蓝图</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@400;600&display=swap">
+<style>
+  /* Layout: a drafting sheet. The maze is the drawing; the right column is the sheet's
+     title block (score, round, scale) with the controls ruled in below it. */
+  :root {
+    --paper: #123c66;
+    --paper-deep: #0c2a4a;
+    --paper-edge: #0a2240;
+    --ink: #eaf3ff;
+    --ink-soft: rgba(234, 243, 255, 0.62);
+    --ink-faint: rgba(234, 243, 255, 0.22);
+    --rule: rgba(234, 243, 255, 0.35);
+    --pencil-1: #ff8a7a;
+    --pencil-2: #ffd166;
+    --pencil-3: #7cf0c8;
+    --pencil-4: #c7a6ff;
+    --mono: "IBM Plex Mono", "Noto Sans Mono", "Microsoft YaHei UI", "Microsoft YaHei", monospace;
+    --label: "IBM Plex Sans Condensed", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    color-scheme: dark;
+  }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--paper-edge);
+    color: var(--ink);
+    font: 14px/1.45 var(--label);
+  }
+  .app {
+    box-sizing: border-box;
+    height: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 288px;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 14px 18px;
+    padding-block: 14px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  header {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    flex-wrap: wrap;
+    border-bottom: 1px solid var(--rule);
+    padding-bottom: 8px;
+  }
+  header h1 {
+    margin: 0;
+    font: 600 20px/1 var(--mono);
+    letter-spacing: 0.06em;
+  }
+  header .sub { font: 400 13px/1 var(--label); color: var(--ink-soft); letter-spacing: 0.08em; }
+  header .sheet-no { margin-left: auto; font: 400 12px/1 var(--mono); color: var(--ink-soft); }
+  .stage {
+    position: relative;
+    min-height: 0;
+    min-width: 0;
+    background: var(--paper);
+    border: 1px solid var(--rule);
+    outline: 1px solid var(--ink-faint);
+    outline-offset: 4px;
+  }
+  canvas#view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .banner {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+  }
+  .banner .count {
+    width: 120px;
+    height: 120px;
+    border: 1.5px solid var(--ink);
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font: 600 54px/1 var(--mono);
+    background: radial-gradient(circle, rgba(12, 42, 74, 0.72) 60%, transparent 61%);
+    position: relative;
+  }
+  .banner .count::before, .banner .count::after {
+    content: "";
+    position: absolute;
+    background: var(--ink);
+  }
+  .banner .count::before { left: -22px; right: -22px; top: 50%; height: 1px; }
+  .banner .count::after { top: -22px; bottom: -22px; left: 50%; width: 1px; }
+  .banner .count span { position: relative; z-index: 1; background: var(--paper-deep); padding: 0 6px; }
+  .banner .stamp {
+    border: 2px solid var(--ink);
+    padding: 10px 18px 12px;
+    background: rgba(12, 42, 74, 0.88);
+    text-align: center;
+    transform: rotate(-4deg);
+  }
+  .banner .stamp small { display: block; font: 400 11px/1.2 var(--mono); letter-spacing: 0.2em; color: var(--ink-soft); }
+  .banner .stamp strong { display: block; font: 600 26px/1.3 var(--label); letter-spacing: 0.06em; }
+  aside {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+    overflow: auto;
+  }
+  table.block {
+    width: 100%;
+    border-collapse: collapse;
+    border: 1.5px solid var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  table.block th, table.block td {
+    border: 1px solid var(--rule);
+    padding: 5px 8px;
+    text-align: left;
+    vertical-align: middle;
+  }
+  table.block th {
+    font: 400 11px/1.2 var(--label);
+    color: var(--ink-soft);
+    letter-spacing: 0.12em;
+    width: 34%;
+  }
+  table.block td { font: 600 14px/1.2 var(--mono); }
+  .seat { display: flex; align-items: center; gap: 8px; }
+  .seat i {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 1.5px solid currentColor;
+    display: grid;
+    place-items: center;
+    font: 600 11px/1 var(--mono);
+    font-style: normal;
+  }
+  .seat .who { font: 400 12px/1 var(--label); color: var(--ink-soft); }
+  .score { text-align: right; font-size: 18px; }
+  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .controls label { display: grid; gap: 4px; font: 400 11px/1.2 var(--label); color: var(--ink-soft); letter-spacing: 0.12em; }
+  select, button {
+    appearance: none;
+    font: 600 13px/1 var(--label);
+    color: var(--ink);
+    background: var(--paper-deep);
+    border: 1px solid var(--ink-soft);
+    border-radius: 0;
+    padding: 8px 10px;
+    cursor: pointer;
+  }
+  select { background-image: linear-gradient(45deg, transparent 50%, var(--ink) 50%), linear-gradient(135deg, var(--ink) 50%, transparent 50%); background-position: calc(100% - 14px) 52%, calc(100% - 9px) 52%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 24px; }
+  button:hover, select:hover { border-color: var(--ink); }
+  button:focus-visible, select:focus-visible { outline: 2px solid var(--pencil-2); outline-offset: 2px; }
+  .keys { font: 400 12px/1.6 var(--label); color: var(--ink-soft); border-top: 1px dashed var(--rule); padding-top: 10px; }
+  .keys kbd { font: 600 11px/1 var(--mono); border: 1px solid var(--ink-soft); padding: 2px 4px; color: var(--ink); }
+  .note { font: 400 12px/1.5 var(--label); color: var(--pencil-2); }
+  @media (max-width: 760px) {
+    .app { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; }
+    .stage { aspect-ratio: 4 / 3; max-width: 100%; }
+    aside { overflow: visible; }
+  }
+</style>
+<div class="app">
+  <header>
+    <h1>RicoArena</h1>
+    <span class="sub">视觉方案 A · 蓝图</span>
+    <span class="sheet-no" id="sheet">图号 RA-G3-A</span>
+  </header>
+  <main class="stage" id="stage">
+    <canvas id="view" aria-label="对战场地"></canvas>
+    <div class="banner" id="banner" hidden></div>
+  </main>
+  <aside>
+    <table class="block" aria-label="图纸标题栏">
+      <tbody id="seats"></tbody>
+      <tbody>
+        <tr><th>回合</th><td id="round">1</td></tr>
+        <tr><th>用时</th><td id="clock">0.0 s</td></tr>
+        <tr><th>比例</th><td>1 格 = 1048576</td></tr>
+      </tbody>
+    </table>
+    <div class="controls">
+      <label for="mode">模式
+        <select id="mode"><option value="duel">单挑</option><option value="ffa">四人混战</option></select>
+      </label>
+      <label for="who">谁来打
+        <select id="who"><option value="solo">你 vs 电脑</option><option value="duo">双人同屏</option><option value="watch">观战</option></select>
+      </label>
+      <button id="restart" type="button">重新开始</button>
+      <button id="pause" type="button" aria-pressed="false">暂停</button>
+    </div>
+    <div class="keys">
+      玩家 1：<kbd>W</kbd><kbd>S</kbd> 前后，<kbd>A</kbd><kbd>D</kbd> 转向，<kbd>空格</kbd> 开火<br>
+      玩家 2：方向键移动，<kbd>回车</kbd> 开火 · <kbd>P</kbd> 暂停
+    </div>
+    <p class="note" id="touch" hidden>手机上先观战；亲自上场需要键盘。</p>
+  </aside>
+</div>
+<!--APP-->
