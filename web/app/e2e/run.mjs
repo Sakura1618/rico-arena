@@ -303,6 +303,9 @@ for (const theme of hasServer ? THEMES : []) {
     // banner holds the game, so time under it does not count
     const s = await p.evaluate(async () => {
       const g = window.__game;
+      // skips are counted over the same window as the reply times; a bot's cold start before
+      // it (process launch, first calls) is reported separately as skipsTotal
+      const skips0 = g.serverSkips;
       let last = g.lastView.cur.tick, ticks = 0, held = 0, prevT = performance.now();
       const t0 = prevT;
       while (performance.now() - t0 < 4000) {
@@ -314,7 +317,7 @@ for (const theme of hasServer ? THEMES : []) {
         prevT = now;
       }
       const w = [...g.waits].sort((a, b) => a - b);
-      return { ticks, seconds: (4000 - held) / 1000, decisions: w.length, p50: w[w.length >> 1], max: w[w.length - 1], skips: g.serverSkips, fps: 1000 / (g.frameTimes.reduce((a, b) => a + b, 0) / g.frameTimes.length) };
+      return { ticks, seconds: (4000 - held) / 1000, decisions: w.length, p50: w[w.length >> 1], max: w[w.length - 1], skips: g.serverSkips.map((k, i) => k - skips0[i]), skipsTotal: g.serverSkips, fps: 1000 / (g.frameTimes.reduce((a, b) => a + b, 0) / g.frameTimes.length) };
     });
     const rate = s.ticks / s.seconds;
     check(`${theme} play: server bots play at full speed`, rate >= 55 && s.decisions > 100 && s.skips.every((k) => k <= 2), { tickRate: rate, ...s }, true);
