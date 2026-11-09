@@ -87,7 +87,7 @@ cargo build --release -p arena-league
 | 字段 | 含义 | 默认 |
 | --- | --- | --- |
 | `name`、`seed` | 赛季名和种子 | 必填 |
-| `bots` | 参赛 bot：`id`、`runtime`（`builtin`、`wasm`、`js`、`python`）、`path`（相对赛季文件）、`version` | 必填 |
+| `bots` | 参赛 bot：`id`、`runtime`（`builtin`、`policy`、`wasm`、`js`、`python`）、`path`（相对赛季文件）、`version` | 必填 |
 | `duel` | `games`：1v1 局数，成对种子加换座排满所有配对；`symmetric`：只用中心对称地图 | 无 |
 | `ffa` | `games`：4 人混战局数，轮换组合和座位 | 无 |
 | `budget_us` | `decide`、`start`：标称预算，微秒 | 1000、100000 |
@@ -99,3 +99,13 @@ cargo build --release -p arena-league
 JavaScript 运行时第一次使用前要装依赖：`npm ci --prefix runtime/js`。
 
 输出目录里有 `manifest.json`（内核、规则哈希、协议、Wasmtime、Node/V8、JavaScript 运行时源码（`js_runtime`）、Python 版本和每个 bot 文件的 SHA-256）、`games.jsonl`（每局一行：结果、名次、判负原因、每个座位的统计）、`replays.bin`（全部回放）、`ratings.json` 和 `report.md`（1v1 用 Bradley–Terry 最大似然的 Elo 和 95% 区间、对阵矩阵，混战用 Weng–Lin 评分，两种模式的胜平负分开统计，以及存活时长、命中率、反弹击杀占比、自杀率、算力用量）。胜是独得第一，和对手并列第一算平；双方都判负的 1v1 记为各负一局，评分里按平局计。`verify` 重算每个回放的哈希，并核对 `games.jsonl` 里每局的种子、结束 tick、结果和判负座位与回放一致。
+
+## 训练出的策略
+
+强化学习训练出的策略以 `.policy` 文件参赛（运行时 `policy`，格式见 `crates/arena-policy`）。训练保存检查点时同时写出同名 `.policy`；旧的检查点用 `python -m rico_arena.train.export <checkpoint.pt>` 转换。策略和内置 bot 一样在宿主进程里运行、读真实世界状态（与协议消息同一份信息），每个头取概率最大的动作，不计算力。`models/duel-m3.policy` 是 M3 的策略，对内置 bot 取最大概率动作时胜率约 89%～91%。
+
+## 在网页里用
+
+本地服务（`cargo run --release -p arena-server`，见 README“网页应用”）把仓库里的 bot 都列出来：内置 bot、已构建的各语言基线 bot、`models/` 和训练目录里的 `.policy`。联赛页可以上传新 bot（`.wasm`、`.js`/`.ts`、`.py`、`.policy`），用它们开赛季；赛季的输出和 `arena-league run` 完全一样，放在 `data/seasons/<id>/`，可以用 `arena-league verify` 校验。
+
+对战页里，内置 bot 和训练策略在页面的 WASM 里运行；上传的 bot 由本地服务运行，页面每个决策 tick 经 WebSocket 发 `State`、收 `Action`，预算和跳拍规则与联赛相同（100 ms 没回复就跳过这一拍）。真人的输入每 tick 读取，回放用格式 2 逐 tick 记录。

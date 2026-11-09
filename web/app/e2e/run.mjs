@@ -18,7 +18,7 @@ const arg = (name, dflt) => {
 };
 const BASE = arg('--base', 'http://127.0.0.1:8770');
 // a server's root, or one HTML file (the single-file build)
-const at = (route) => (BASE.endsWith('.html') ? `${BASE}#${route}` : at(route));
+const at = (route) => (BASE.endsWith(".html") ? `${BASE}#${route}` : `${BASE}/#${route}`);
 const OUT = arg('--out', 'e2e/out');
 const ONLY = (arg('--only', 'play,replay,league,training,phone') || '').split(',');
 const THEMES = (arg('--themes', 'blueprint,neon,diorama') || '').split(',');

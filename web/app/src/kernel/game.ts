@@ -158,7 +158,8 @@ class ServerSeat {
       }
     };
     this.ws.onerror = () => {
-      if (!this.failed) {
+      // closing a socket that is still connecting fires an error too: not a fault
+      if (!this.failed && !this.closing) {
         this.failed = '连不上本地服务';
         onFail(this.failed);
       }
@@ -211,6 +212,10 @@ export class Game {
   private server: (ServerSeat | null)[] = [];
   private forfeit = 0;
   private stopped = false;
+  /** The tick whose page-side inputs (humans, built-in bot, policies) are already set:
+   * while a server bot's reply is awaited the same tick is tried again, and reading a
+   * human again would drop a fire press, running a bot again would advance its state. */
+  private fedTick = -1;
   /** Frame intervals (ms) of the last 600 animation frames, for the frame-rate check. */
   readonly frameTimes: number[] = [];
   /** Server-bot decisions that waited for a reply and how long, for the latency check. */
@@ -263,6 +268,7 @@ export class Game {
     const seed = x.arena_round_seed(this.match.seed, this.match.round);
     if (x.arena_new(m.code, m.players, 0, seed) !== 0) throw new Error('invalid mode');
     this.mapSerial += 1;
+    this.fedTick = -1;
     this.prev = null;
     this.hold = null;
     this.acc = 0;
@@ -291,8 +297,11 @@ export class Game {
   private inputs(): boolean {
     const x = this.k.x;
     const decides = x.arena_decides_now() === 1;
+    const fresh = this.cur.tick !== this.fedTick;
+    this.fedTick = this.cur.tick;
     let waiting = false;
     this.match.seats.forEach((s, seat) => {
+      if (!fresh && s.kind !== 'server') return;
       switch (s.kind) {
         case 'human': {
           const i = readHuman(s.who);
@@ -326,6 +335,7 @@ export class Game {
           const p = b.pending!;
           if (b.reply) {
             this.waits.push(b.rtt);
+            if (this.waits.length > 2000) this.waits.shift();
             if (b.reply.length > 0) {
               this.k.put(b.reply);
               const r = x.arena_action(seat);

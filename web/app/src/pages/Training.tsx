@@ -73,11 +73,25 @@ function Run({ run }: { run: RunInfo }) {
 
   useEffect(() => {
     let stop = false;
+    // one read of the file at a time; anything that arrives meanwhile asks for another
+    let reading = false, again = false;
     const catchUp = async () => {
-      const r = await api.runLog(run.name, next.current);
-      if (stop) return;
-      next.current = r.next;
-      setRecords((old) => old.concat(r.records));
+      if (reading) {
+        again = true;
+        return;
+      }
+      reading = true;
+      try {
+        do {
+          again = false;
+          const r = await api.runLog(run.name, next.current);
+          if (stop) return;
+          next.current = r.next;
+          if (r.records.length) setRecords((old) => old.concat(r.records));
+        } while (again);
+      } finally {
+        reading = false;
+      }
     };
     void catchUp();
     api.checkpoints(run.name).then(setCheckpoints).catch(() => {});
@@ -87,7 +101,8 @@ function Run({ run }: { run: RunInfo }) {
     const off = ch?.on((m) => {
       if (m.type !== 'log' || m.run !== run.name) return;
       const first = m.next - m.records.length;
-      if (first > next.current) void catchUp(); // missed lines: read them from the file
+      // missed lines, or a read in flight that may already hold these: read from the file
+      if (first > next.current || reading) void catchUp();
       else {
         const fresh = m.records.slice(next.current - first);
         next.current = m.next;
@@ -232,7 +247,7 @@ function CheckpointMatch() {
     }
   }
 
-  const candidates = bots.filter((x) => x.runtime === 'policy' || x.source !== 'run');
+  const candidates = bots;
   const r = detail?.ratings;
   const score = r?.head_to_head[0]?.[1];
   const tally = r?.bots[0]?.duel;

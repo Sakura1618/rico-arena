@@ -10,15 +10,12 @@ export function useRenderer(canvas: RefObject<HTMLCanvasElement>, theme: ThemeNa
   useEffect(() => {
     if (!canvas.current) return;
     const next = makeRenderer(theme, canvas.current);
-    const switched = r.current !== null;
-    r.current?.dispose();
     r.current = next;
-    next.event({ type: 'roundStart', round: round(), switched });
+    next.event({ type: 'roundStart', round: round() });
     return () => {
       next.dispose();
       if (r.current === next) r.current = null;
     };
-    // the round is read once per switch
   }, [theme, canvas]);
   return r;
 }

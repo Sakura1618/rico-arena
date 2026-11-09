@@ -32,6 +32,8 @@ export function ReplayPage() {
   const [saved, setSaved] = useState<SavedReplay[]>([]);
   const seekStats = useRef({ last: 0, max: 0, n: 0 });
   const tickLabel = useRef<HTMLSpanElement>(null);
+  const loads = useRef(0);
+  const debugAt = useRef<{ tick: number; load: number; inputs: ReturnType<ReplayPlayer['inputs']>; sight: [number, number][]; aims: ReturnType<ReplayPlayer['aims']> } | null>(null);
   const head = useRef<HTMLDivElement>(null);
 
   // one kernel for replays, then whatever the other pages asked us to open
@@ -93,15 +95,21 @@ export function ReplayPage() {
     const view = pl.view(alpha, now, !playing.current);
     r.frame(view);
     const o = opts.current;
+    // the debug layer simulates every seat's shot: once per tick, not once per frame
+    let dbg = debugAt.current;
+    if (o.debug && (!dbg || dbg.tick !== pl.tick || dbg.load !== loads.current)) {
+      dbg = { tick: pl.tick, load: loads.current, inputs: pl.inputs(), sight: pl.sight(), aims: pl.aims() };
+      debugAt.current = dbg;
+    }
     drawOverlay(overlay.current, {
       view,
       layout: r.layout(),
       tick: pl.tick,
       paths: o.paths ? pl.paths : undefined,
       hits: o.hits ? pl.hits : undefined,
-      inputs: o.debug ? pl.inputs() : undefined,
-      sight: o.debug ? pl.sight() : undefined,
-      aims: o.debug ? pl.aims() : undefined,
+      inputs: o.debug ? dbg!.inputs : undefined,
+      sight: o.debug ? dbg!.sight : undefined,
+      aims: o.debug ? dbg!.aims : undefined,
     });
     if (tickLabel.current) tickLabel.current.textContent = `${pl.tick} / ${pl.end} tick · ${(pl.tick / 60).toFixed(2)} s`;
     if (head.current) head.current.style.left = `${(pl.tick / Math.max(1, pl.end)) * 100}%`;
@@ -126,6 +134,7 @@ export function ReplayPage() {
     if (!pl) return;
     try {
       pl.load(bytes);
+      loads.current += 1;
       setTitle(name);
       setError(null);
       setVerdict(null);

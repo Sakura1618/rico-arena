@@ -2,7 +2,7 @@
 
 规则确定、可复现的坦克 AI 竞技平台：强化学习与脚本 bot 同台对战，内核用 Rust 编写，同一份代码运行在训练、联赛和浏览器里。
 
-当前阶段：M4 竞技评测（M3 高速推演与 RL 收尾中）。规则书 v1 第 3 次修订、内核 `KERNEL_VERSION` 2。计划书见 [Claude Docs](https://claude.ai/artifact/Sh8PLHohq2xdQ9ZBCxyPmN)。
+当前阶段：M5 Web 前端已完成（报告 `docs/reports/m5.md`），等待决定是否开始 M6 武器批次一与第一赛季（开赛前的 G4 定赛季规则和官方算力预算）。规则书 v1 第 3 次修订、内核 `KERNEL_VERSION` 2。计划书见 [Claude Docs](https://claude.ai/artifact/Sh8PLHohq2xdQ9ZBCxyPmN)。
 
 | 路径 | 内容 |
 | --- | --- |
@@ -13,15 +13,19 @@
 | `crates/arena-botrt` | bot 运行时：内置 bot、WebAssembly（fuel 计量）、Node 工作进程（gas 计量）、Python 子进程 |
 | `crates/arena-replay` | 回放：种子、每次决策的量化动作、周期状态哈希，重算校验 |
 | `crates/arena-league` | 联赛：赛程、并行跑局、评分、赛季报告；命令行工具 `arena-league` |
+| `crates/arena-policy` | 训练出的策略当 bot 用：`.policy` 权重格式和不依赖 PyTorch 的前向计算 |
+| `crates/arena-server` | 本地服务：托管网页应用，管理 bot、赛季、回放和训练目录（HTTP + WebSocket） |
 | `crates/arena-check` | 模糊测试、性能基准、黄金哈希 |
-| `crates/arena-wasm` | 浏览器绑定，供调试页和跨目标哈希比对使用 |
+| `crates/arena-wasm` | 浏览器绑定：网页应用、调试页和跨目标哈希比对 |
 | `python/` | Python 包 `rico_arena`：批量环境绑定、Gymnasium 和 PettingZoo 接口、PPO 训练与评测 |
 | `schemas/` | 协议定义（唯一来源），`scripts/gen-protocol.mjs` 生成各语言代码 |
 | `sdk/` | Rust、C++、TypeScript、Python 的 bot SDK 和基线 bot，见 `docs/ai/bots.md` |
 | `runtime/js/` | JavaScript/TypeScript bot 的工作进程和 gas 插桩 |
 | `seasons/` | 赛季配置 |
 | `docs/ai/` | AI 接口文档：观测格式、编写和运行 bot |
+| `web/app/` | 网页应用（React + TypeScript + Vite）：真人对战、观战回放、联赛、训练监控，三套主题 |
 | `web/debug/` | 试玩调试页的源码 |
+| `web/styles/` | G3 的三套视觉原型（已移植进 `web/app`） |
 | `docs/rulebook/` | 规则书、参数表、与参考项目的差异清单 |
 | `calibration/` | 黑盒校准数据和测量脚本，只存数值 |
 | `spikes/` | 一次性验证代码及实测结果，不在其上开发 |
@@ -115,6 +119,46 @@ cargo run --release -p arena-botrt --example wasm_rate -- runs/js-record sdk/rus
 ```
 
 `bench.mjs` 给出插桩前后每次决策的耗时、插桩开销和每微秒 gas，`wasm_rate` 给出每微秒 fuel。`node runtime/js/calibrate.mjs` 是合成负载，比真实 bot 高好几倍，只作参考。
+
+## 网页应用（M5）
+
+本地一键运行：先构建网页，再启动本地服务（默认 http://127.0.0.1:8770/ ，数据在 `data/`，训练目录自动找 WSL 的 `~/rico-runs`）：
+
+```bash
+npm ci --prefix web/app && npm run build --prefix web/app
+```
+
+```bash
+cargo run --release -p arena-server
+```
+
+四个功能区：对战（真人打内置 bot、训练策略或上传的 bot，本地双人，键盘和手柄）、回放（时间轴拖动、弹道和击毁标注、bot 调试叠加、浏览器内重算校验）、联赛（bot 管理、开赛季、天梯和区间、对阵矩阵、每局回放）、训练（实时曲线、检查点、检查点对战）。主题下拉框或 T 键切换三套主题。
+
+开发时用 Vite（`/api` 转发给本地服务）：
+
+```bash
+npm run dev --prefix web/app
+```
+
+端到端测试（本机的 Chrome；三套主题下跑完四个功能区并截图到 `web/app/e2e/out`）：
+
+```bash
+node web/app/e2e/run.mjs --base http://127.0.0.1:8770
+```
+
+不需要服务端的单文件版本（对战和回放可用），输出 `web/app/dist-single/index.html`：
+
+```bash
+npm run build:single --prefix web/app
+```
+
+训练保存检查点时会在旁边写出同名 `.policy`，联赛和网页直接加载；旧的 `.pt` 这样转换：
+
+```bash
+cd python && python -m rico_arena.train.export ../models/duel-m3.pt
+```
+
+本地服务只接受本机地址的请求，写操作和 WebSocket 只接受它自己页面发起的（见 `crates/arena-server/src/guard.rs`）：上传的 Python bot 不在沙箱里运行。
 
 ## 主题（G3）
 

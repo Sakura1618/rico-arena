@@ -34,6 +34,8 @@ pub struct App {
     /// Live subscriptions per topic (the run watcher reads only watched runs).
     pub watched: Mutex<HashMap<String, usize>>,
     pub hashes: Mutex<HashMap<PathBuf, (SystemTime, u64, String)>>,
+    /// Lines of each training log by path: (bytes counted, lines in them).
+    pub line_counts: Mutex<HashMap<PathBuf, (u64, usize)>>,
 }
 
 impl App {
@@ -47,6 +49,7 @@ impl App {
             queue: Mutex::new(None),
             watched: Mutex::new(HashMap::new()),
             hashes: Mutex::new(HashMap::new()),
+            line_counts: Mutex::new(HashMap::new()),
         })
     }
 

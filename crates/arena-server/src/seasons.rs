@@ -59,9 +59,13 @@ fn config(app: &App, body: &CreateBody) -> Result<SeasonConfig, String> {
     if body.bots.len() < 2 {
         return Err("至少选两个 bot".into());
     }
+    let known = bots::all(app);
     let mut entries = Vec::new();
     for id in &body.bots {
-        let b = bots::resolve(app, id).ok_or_else(|| format!("没有这个 bot：{id}"))?;
+        let b = known
+            .iter()
+            .find(|b| &b.id == id)
+            .ok_or_else(|| format!("没有这个 bot：{id}"))?;
         entries.push(b.entry());
     }
     let root = &app.cfg.root;

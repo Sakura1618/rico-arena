@@ -101,6 +101,31 @@ fn find(app: &App, name: &str) -> Option<Run> {
     discover(app).into_iter().find(|r| r.name == name)
 }
 
+/// Lines in a log, counting only the bytes appended since the last count (the logs sit on
+/// WSL's network share and can be tens of megabytes).
+fn count_lines(app: &App, path: &Path) -> usize {
+    let size = std::fs::metadata(path).map_or(0, |m| m.len());
+    let mut cache = app.line_counts.lock().unwrap();
+    let (from, mut lines) = match cache.get(path) {
+        Some(&(counted, lines)) if counted <= size => (counted, lines),
+        _ => (0, 0),
+    };
+    if from < size {
+        let Ok(mut f) = std::fs::File::open(path) else {
+            return lines;
+        };
+        let mut buf = Vec::new();
+        if f.seek(SeekFrom::Start(from)).is_err()
+            || f.take(size - from).read_to_end(&mut buf).is_err()
+        {
+            return lines;
+        }
+        lines += buf.iter().filter(|&&c| c == b'\n').count();
+    }
+    cache.insert(path.to_path_buf(), (size, lines));
+    lines
+}
+
 /// The last non-empty line of a file, reading only its tail.
 fn last_line(path: &Path) -> Option<String> {
     let mut f = std::fs::File::open(path).ok()?;
@@ -132,8 +157,7 @@ pub async fn list(State(app): State<Shared>) -> ApiResult<Json<Vec<RunInfo>>> {
             .into_iter()
             .map(|r| {
                 let log = r.dir.join("log.jsonl");
-                let records =
-                    std::fs::read(&log).map_or(0, |b| b.iter().filter(|&&c| c == b'\n').count());
+                let records = count_lines(&app, &log);
                 RunInfo {
                     root: r
                         .dir
@@ -250,6 +274,8 @@ pub fn start_watcher(app: Arc<App>) {
         // per run: complete lines so far and the byte offset after them
         let mut seen: HashMap<String, (usize, u64)> = HashMap::new();
         let mut sizes: HashMap<String, u64> = HashMap::new();
+        // where each watched run's log is, looked up once
+        let mut paths: HashMap<String, PathBuf> = HashMap::new();
         loop {
             tokio::time::sleep(Duration::from_secs(1)).await;
             let watched: Vec<String> = app
@@ -262,15 +288,23 @@ pub fn start_watcher(app: Arc<App>) {
                 .collect();
             seen.retain(|k, _| watched.contains(k));
             sizes.retain(|k, _| watched.contains(k));
+            paths.retain(|k, _| watched.contains(k));
             for name in watched {
-                let app2 = app.clone();
-                let name2 = name.clone();
-                let Ok(Some(path)) = tokio::task::spawn_blocking(move || {
-                    find(&app2, &name2).map(|r| r.dir.join("log.jsonl"))
-                })
-                .await
-                else {
-                    continue;
+                let path = match paths.get(&name) {
+                    Some(p) => p.clone(),
+                    None => {
+                        let app2 = app.clone();
+                        let name2 = name.clone();
+                        let Ok(Some(p)) = tokio::task::spawn_blocking(move || {
+                            find(&app2, &name2).map(|r| r.dir.join("log.jsonl"))
+                        })
+                        .await
+                        else {
+                            continue;
+                        };
+                        paths.insert(name.clone(), p.clone());
+                        p
+                    }
                 };
                 let size = std::fs::metadata(&path).map_or(0, |m| m.len());
                 if sizes.get(&name) == Some(&size) {
