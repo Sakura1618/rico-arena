@@ -37,7 +37,7 @@ use arena_core::scenario::{golden_hash, GOLDEN};
 use arena_core::world::{Input, HOLD, MAX_BULLETS, MAX_CRATES, MAX_MINES, MAX_TANKS};
 use arena_core::{Config, Mode, World, KERNEL_VERSION, RULES_HASH};
 use arena_policy::{Policy, PolicyBot};
-use arena_proto::world::{start_message, state_message};
+use arena_proto::world::{for_seat, start_message, state_message};
 use arena_proto::{Action, Start, State, API_VERSION};
 use arena_replay::{Cadence, Playback, Recorder, Replay};
 use std::cell::RefCell;
@@ -542,16 +542,16 @@ pub extern "C" fn arena_msg_start(seat: u32, decide_us: u32, start_us: u32) -> u
     })
 }
 
-/// Writes the protocol `State` message of the current tick to the output; `skipped`
-/// reports that the receiving bot's previous decision was skipped.
+/// Writes the protocol `State` message of the current tick, as the bot in `seat` sees it,
+/// to the output; `skipped` reports that its previous decision was skipped.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "C" fn arena_msg_state(skipped: u32) -> u32 {
+pub extern "C" fn arena_msg_state(seat: u32, skipped: u32) -> u32 {
     WORLD.with(|w| {
         let w = w.borrow();
         let Some(world) = w.as_ref() else { return 0 };
         let mut b = vec![0u8; State::SIZE];
-        state_message(world, skipped != 0).write(&mut b);
+        for_seat(state_message(world, skipped != 0), seat as usize).write(&mut b);
         set_out(&b)
     })
 }

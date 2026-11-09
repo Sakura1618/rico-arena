@@ -1,6 +1,6 @@
 //! World state and the tick pipeline (R-TICK-001).
 
-use crate::geom::{self, Path};
+use crate::geom;
 use crate::hash::StateHasher;
 use crate::map::{Map, MAX_COLS, MAX_ROWS};
 use crate::params::*;
@@ -270,6 +270,9 @@ pub struct Bullet {
     pub bounced: bool,
     /// Missiles: the heading the velocity is derived from (R-WPN-008); 0 otherwise.
     pub heading: u16,
+    /// Seats whose shield circle contained the launch point: those shields never absorb
+    /// it (R-WPN-010).
+    pub exempt: u8,
 }
 
 /// Mine states (R-WPN-009).
@@ -635,7 +638,7 @@ impl World {
             let mut outside = [(0u8, 0i32, 0i32); MAX_TANKS];
             let mut no = 0;
             for &(s, x, y) in &shields[..ns] {
-                if !geom::in_disk(b.x, b.y, x, y, SHIELD_RADIUS) {
+                if b.exempt & 1 << s == 0 && !geom::in_disk(b.x, b.y, x, y, SHIELD_RADIUS) {
                     outside[no] = (s, x, y);
                     no += 1;
                 }
@@ -887,10 +890,15 @@ impl World {
                 mines += (plans[i] == Plan::Mine) as usize;
             }
         }
-        if self.nb + shots > MAX_BULLETS || self.nm + mines > MAX_MINES {
-            return;
-        }
+        // Too many: nobody fires. A gatling still spins up or is released; one due to fire
+        // waits, its count unchanged, so the round leaves on the first tick with room.
+        let full = self.nb + shots > MAX_BULLETS || self.nm + mines > MAX_MINES;
         for (i, &plan) in plans.iter().enumerate().take(n) {
+            let plan = match plan {
+                Plan::Gatling(false) | Plan::GatlingRelease => plan,
+                _ if full => Plan::None,
+                _ => plan,
+            };
             self.execute(i, plan, destroyed, killers);
         }
     }
@@ -1016,7 +1024,33 @@ impl World {
         let radius = shot_radius(l.kind);
         let path = geom::trace_r(&self.map, &mut x, &mut y, mx, my, &mut v, radius);
         let bounced = v != v0;
-        let (hit, _) = self.first_hit(&path, Some(i as u8), radius, &[]);
+        // Shields around the launch point never absorb it; the others can, already on the
+        // way to the muzzle (R-WPN-010).
+        let mut targets = [(0u8, 0i32, 0i32, 0u16); MAX_TANKS];
+        let mut shields = [(0u8, 0i32, 0i32); MAX_TANKS];
+        let (mut nt, mut ns, mut exempt) = (0, 0, 0u8);
+        for (s, t) in self.tanks().iter().enumerate() {
+            if !t.alive {
+                continue;
+            }
+            if s != i {
+                targets[nt] = (s as u8, t.x, t.y, t.angle);
+                nt += 1;
+            }
+            if t.arms.shield > 0 {
+                if geom::in_disk(l.x, l.y, t.x, t.y, SHIELD_RADIUS) {
+                    exempt |= 1 << s;
+                } else {
+                    shields[ns] = (s as u8, t.x, t.y);
+                    ns += 1;
+                }
+            }
+        }
+        let (hit, absorbed) = geom::first_hit_r(&path, &targets[..nt], radius, &shields[..ns]);
+        if absorbed != 0 && hit == 0 {
+            self.events.absorbed |= absorbed;
+            return;
+        }
         if hit != 0 {
             *destroyed |= hit;
             if bounced {
@@ -1046,6 +1080,7 @@ impl World {
             armed: false,
             bounced,
             heading,
+            exempt,
         };
         self.nb += 1;
         self.next_id += 1;
@@ -1158,6 +1193,7 @@ impl World {
                     armed: true,
                     bounced: false,
                     heading: 0,
+                    exempt: 0,
                 };
                 self.nb += 1;
                 self.next_id += 1;
@@ -1241,24 +1277,6 @@ impl World {
         if sym && (mc, mr) != (c, r) {
             put(mc, mr);
         }
-    }
-
-    fn first_hit(
-        &self,
-        path: &Path,
-        skip: Option<u8>,
-        radius: i32,
-        shields: &[(u8, i32, i32)],
-    ) -> (u8, u8) {
-        let mut targets = [(0u8, 0i32, 0i32, 0u16); MAX_TANKS];
-        let mut n = 0;
-        for (i, t) in self.tanks().iter().enumerate() {
-            if t.alive && skip != Some(i as u8) {
-                targets[n] = (i as u8, t.x, t.y, t.angle);
-                n += 1;
-            }
-        }
-        geom::first_hit_r(path, &targets[..n], radius, shields)
     }
 
     fn alive_sides(&self) -> u8 {
@@ -1477,7 +1495,8 @@ impl World {
                 .word(b.heading as u64)
                 .word(b.life as u64)
                 .word(b.owner as u64)
-                .flag(b.armed);
+                .flag(b.armed)
+                .word(b.exempt as u64);
         }
         h = h
             .word(self.next_id as u64)

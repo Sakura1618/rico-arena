@@ -318,15 +318,15 @@ export interface Tank {
   shield: number;
   /** Stored weapons in pickup order, Weapon enum; the first is in use (R-WPN-001). */
   held: number[];
-  /** Laser: ticks the tank is still frozen (R-WPN-007). */
+  /** Laser: ticks the tank is still frozen (R-WPN-007). Own tank only, 0 for the others (R-AI-003). */
   freeze: number;
-  /** Uses left of each stored weapon. */
+  /** Uses left of each stored weapon. Own tank only, 0 for the others (R-AI-003). */
   ammo: number[];
-  /** Shotgun: ticks until the next shot is allowed (R-WPN-005). */
+  /** Shotgun: ticks until the next shot is allowed (R-WPN-005). Own tank only. */
   cooldown: number;
-  /** Gatling: consecutive ticks the trigger has been held (R-WPN-006). */
+  /** Gatling: consecutive ticks the trigger has been held (R-WPN-006). Own tank only. */
   gun: number;
-  /** Gatling: rounds fired since the trigger was pressed. */
+  /** Gatling: rounds fired since the trigger was pressed. Own tank only. */
   burst: number;
 }
 export const TANK_SIZE = 32;

@@ -254,8 +254,13 @@ function py() {
     for (const f of s.fields.filter((f) => !f.pad)) {
       if (f.scalar && f.count) o.push(`            list(struct.unpack_from("<${f.count}${f.scalar.py}", b, o + ${f.offset})),`);
       else if (f.scalar) o.push(`            struct.unpack_from("<${f.scalar.py}", b, o + ${f.offset})[0],`);
-      else if (f.count) o.push(`            [${f.inner.name}.read(b, o + ${f.offset} + i * ${f.size}) for i in range(${f.count})],`);
-      else o.push(`            ${f.inner.name}.read(b, o + ${f.offset}),`);
+      else if (f.count) {
+        // An array with a count field next to it (bullets and bullet_count): only the items
+        // in use are decoded, which keeps a 384-slot State cheap to read in Python.
+        const n = s.fields.find((g) => g.scalar && !g.count && g.name === `${f.name.replace(/s$/, '')}_count`);
+        const len = n ? `min(${f.count}, struct.unpack_from("<${n.scalar.py}", b, o + ${n.offset})[0])` : `${f.count}`;
+        o.push(`            [${f.inner.name}.read(b, o + ${f.offset} + i * ${f.size}) for i in range(${len})],`);
+      } else o.push(`            ${f.inner.name}.read(b, o + ${f.offset}),`);
     }
     o.push('        )', '', '    def write(self, b, o: int = 0) -> None:');
     for (const f of s.fields) {

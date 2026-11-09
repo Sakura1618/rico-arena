@@ -33,7 +33,7 @@ const RicoArena = (() => {
     teams: { mode: 2, players: 4 },
     dm4: { mode: 3, players: 4 },
   };
-  const SNAP = 325 + 8 * 384; // snapshot layout: crates/arena-wasm/src/lib.rs (kernel v3)
+  const SNAP = 325 + 8 * 384; // snapshot layout: crates/arena-wasm/src/lib.rs (kernel v3 and later)
   const STEP = 1000 / 60;
   const RESULT_HOLD_MS = 1800;
 

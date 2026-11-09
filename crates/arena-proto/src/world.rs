@@ -45,6 +45,21 @@ pub fn start_message(
 }
 
 /// The visible state of `world` (R-AI-003). `skipped` reports the bot's previous decision.
+/// `state` as the bot in `seat` receives it: other tanks' uses left and weapon timers
+/// are not on screen and are zeroed; stored weapons and shields stay (R-AI-003).
+pub fn for_seat(mut state: State, seat: usize) -> State {
+    for (i, t) in state.tanks.iter_mut().enumerate() {
+        if i != seat {
+            t.ammo = [0; 3];
+            t.cooldown = 0;
+            t.gun = 0;
+            t.burst = 0;
+            t.freeze = 0;
+        }
+    }
+    state
+}
+
 pub fn state_message(world: &World, skipped: bool) -> State {
     let mut tanks = [Tank::default(); MAX_TANKS];
     for (out, t) in tanks.iter_mut().zip(world.tanks()) {

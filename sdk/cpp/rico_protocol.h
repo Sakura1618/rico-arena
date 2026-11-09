@@ -206,11 +206,11 @@ struct Tank {
   uint8_t side;  // Seat, or team in teams mode.
   uint16_t shield;  // Ticks of shield left (R-WPN-010).
   uint8_t held[3];  // Stored weapons in pickup order, Weapon enum; the first is in use (R-WPN-001).
-  uint8_t freeze;  // Laser: ticks the tank is still frozen (R-WPN-007).
-  uint8_t ammo[3];  // Uses left of each stored weapon.
-  uint8_t cooldown;  // Shotgun: ticks until the next shot is allowed (R-WPN-005).
-  uint16_t gun;  // Gatling: consecutive ticks the trigger has been held (R-WPN-006).
-  uint8_t burst;  // Gatling: rounds fired since the trigger was pressed.
+  uint8_t freeze;  // Laser: ticks the tank is still frozen (R-WPN-007). Own tank only, 0 for the others (R-AI-003).
+  uint8_t ammo[3];  // Uses left of each stored weapon. Own tank only, 0 for the others (R-AI-003).
+  uint8_t cooldown;  // Shotgun: ticks until the next shot is allowed (R-WPN-005). Own tank only.
+  uint16_t gun;  // Gatling: consecutive ticks the trigger has been held (R-WPN-006). Own tank only.
+  uint8_t burst;  // Gatling: rounds fired since the trigger was pressed. Own tank only.
   uint8_t _pad0;
 };
 static_assert(sizeof(Tank) == 32, "Tank layout");

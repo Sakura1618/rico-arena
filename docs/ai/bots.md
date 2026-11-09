@@ -9,7 +9,7 @@
 | 消息 | 内容 |
 | --- | --- |
 | `Start` | `api_version`、`kernel_version`、`rules_hash`、`seed`、`mode`、`players`、`seat`、`side`、`cols`、`rows`、`active[16]`、`hwall[17]`、`vwall[16]`、`decide_budget_us`、`start_budget_us`、`weapons`（本局开启道具箱） |
-| `State` | `tick`、`play_ticks`、`overtime_ticks`、`timer`、`phase`、`players`、`skipped`、`crate_count`、`bullet_count`、`mine_count`、`tanks[4]`（位置、朝向、存活、阵营、得分、重生倒计时；存放的武器 `held[3]` 和剩余次数 `ammo[3]`、护盾剩余、激光定住、散弹冷却、加特林计时）、`bullets[384]`（位置、速度、剩余寿命、发射者、是否解除出膛保护、种类 `kind`、导弹朝向）、`crates[4]`（格子和武器种类）、`mines[48]`（只有可见的地雷：位置、主人、是否已被踩中） |
+| `State` | `tick`、`play_ticks`、`overtime_ticks`、`timer`、`phase`、`players`、`skipped`、`crate_count`、`bullet_count`、`mine_count`、`tanks[4]`（位置、朝向、存活、阵营、得分、重生倒计时；存放的武器 `held[3]`、护盾剩余，以及只对自己给出的剩余次数 `ammo[3]`、激光定住、散弹冷却、加特林计时，别的坦克这几项为 0）、`bullets[384]`（位置、速度、剩余寿命、发射者、是否解除出膛保护、种类 `kind`、导弹朝向）、`crates[4]`（格子和武器种类）、`mines[48]`（只有可见的地雷：位置、主人、是否已被踩中） |
 | `Action` | `move`、`turn`：-1024 到 1024 的整数；`fire`；`special`（武器预留，现在不起作用） |
 
 长度单位是内核单位，1 格 = `CELL` = 1048576；角度一圈 65536，0 指向 +x，正方向转向 +y；速度是每 tick 的位移。观测只含真人在屏幕上能看到的信息（R-AI-003）。开火请求只在决策的第一个 tick 生效。
@@ -102,7 +102,7 @@ JavaScript 运行时第一次使用前要装依赖：`npm ci --prefix runtime/js
 
 ## 训练出的策略
 
-强化学习训练出的策略以 `.policy` 文件参赛（运行时 `policy`，格式见 `crates/arena-policy`）。训练保存检查点时同时写出同名 `.policy`；旧的检查点用 `python -m rico_arena.train.export <checkpoint.pt>` 转换。策略和内置 bot 一样在宿主进程里运行、读真实世界状态（与协议消息同一份信息），每个头取概率最大的动作，不计算力。`models/duel-m3.policy` 是 M3 的策略，对内置 bot 取最大概率动作时胜率约 89%～91%。
+强化学习训练出的策略以 `.policy` 文件参赛（运行时 `policy`，格式见 `crates/arena-policy`）。训练保存检查点时同时写出同名 `.policy`；旧的检查点用 `python -m rico_arena.train.export <checkpoint.pt>` 转换。策略和内置 bot 一样在宿主进程里运行、读真实世界状态（与协议消息同一份信息），每个头取概率最大的动作，不计算力。`models/duel-m6.policy` 是 M6 的强基线策略（观测 v2，带武器训练），对会用武器的内置 bot v2 取最大概率动作时胜约 66%、负约 13%，网页“本地对战”内置的就是它；`models/duel-m3.policy` 是 M3 的策略（观测 v1，不认识武器），对不带武器的内置 bot v1 胜率约 89%～91%，第一赛季里作为参照参赛。
 
 ## 在网页里用
 

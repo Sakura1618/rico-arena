@@ -2,7 +2,7 @@
 
 use arena_ai::bot::decides_now;
 use arena_ai::scenario::bot_seed;
-use arena_botrt::{action_input, start_message, state_message, Bot};
+use arena_botrt::{action_input, for_seat, start_message, state_message, Bot};
 use arena_core::world::{Input, Phase, MAX_TANKS};
 use arena_core::{Config, World};
 use arena_proto::API_VERSION;
@@ -127,7 +127,7 @@ pub fn play(
         if decides_now(&world) {
             let base = state_message(&world, false);
             for (seat, bot) in bots.iter_mut().enumerate() {
-                let mut state = base;
+                let mut state = for_seat(base, seat);
                 state.skipped = skipped[seat] as u8;
                 let s = &mut stats[seat];
                 s.decisions += 1;

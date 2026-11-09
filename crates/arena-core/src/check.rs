@@ -201,6 +201,7 @@ pub fn permute(w: &World, perm: &[usize; MAX_TANKS]) -> World {
     }
     for b in m.bullets.iter_mut().take(m.nb) {
         b.owner = perm[b.owner as usize] as u8;
+        b.exempt = permute_mask(b.exempt, perm);
     }
     for k in m.mines.iter_mut().take(m.nm) {
         k.owner = perm[k.owner as usize] as u8;
@@ -244,7 +245,7 @@ pub fn normalized(w: &World) -> World {
     }
     let key = |b: &Bullet| {
         (
-            b.x, b.y, b.vx, b.vy, b.life, b.owner, b.kind, b.armed, b.bounced, b.heading,
+            b.x, b.y, b.vx, b.vy, b.life, b.owner, b.kind, b.armed, b.bounced, b.heading, b.exempt,
         )
     };
     m.bullets[..w.nb].sort_unstable_by_key(key);

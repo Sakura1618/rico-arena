@@ -153,7 +153,9 @@ fn nearest_k<const K: usize>(items: impl Iterator<Item = (u16, i64)>) -> ([u16; 
     (order, n)
 }
 
-/// Indices of `n` items sorted by key, ascending, ties by index (insertion sort).
+/// Indices of `n` items sorted by key, ascending, ties by index (insertion sort): the
+/// reference [`nearest_k`] is tested against.
+#[cfg(test)]
 fn nearest<const N: usize>(keys: &[i64]) -> [u16; N] {
     let mut order = [0u16; N];
     for i in 0..keys.len() {
@@ -350,15 +352,13 @@ pub fn encode(world: &World, nav: &mut NavCache, seat: usize, out: &mut [f32]) {
 
     // Crates, nearest by straight distance (ties by slot).
     let crates = world.crates();
-    let mut cd = [0i64; MAX_CRATES];
-    for (i, k) in crates.iter().enumerate() {
+    let (order, nc) = nearest_k::<CRATE_SLOTS>(crates.iter().enumerate().map(|(i, k)| {
         let (x, y) = k.pos();
         let (dx, dy) = ((x - me.x) as i64, (y - me.y) as i64);
-        cd[i] = dx * dx + dy * dy;
-    }
-    let order = nearest::<MAX_CRATES>(&cd[..crates.len()]);
+        (i as u16, dx * dx + dy * dy)
+    }));
     let mut steps_from_here = None;
-    for (slot, &i) in order[..crates.len().min(CRATE_SLOTS)].iter().enumerate() {
+    for (slot, &i) in order[..nc].iter().enumerate() {
         let k = crates[i as usize];
         let (x, y) = k.pos();
         let o = &mut out[CRATE_AT + slot * CRATE_DIM..CRATE_AT + (slot + 1) * CRATE_DIM];

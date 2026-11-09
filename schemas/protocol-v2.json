@@ -96,11 +96,11 @@
         ["side", "u8", "Seat, or team in teams mode."],
         ["shield", "u16", "Ticks of shield left (R-WPN-010)."],
         ["held", "u8[3]", "Stored weapons in pickup order, Weapon enum; the first is in use (R-WPN-001)."],
-        ["freeze", "u8", "Laser: ticks the tank is still frozen (R-WPN-007)."],
-        ["ammo", "u8[3]", "Uses left of each stored weapon."],
-        ["cooldown", "u8", "Shotgun: ticks until the next shot is allowed (R-WPN-005)."],
-        ["gun", "u16", "Gatling: consecutive ticks the trigger has been held (R-WPN-006)."],
-        ["burst", "u8", "Gatling: rounds fired since the trigger was pressed."],
+        ["freeze", "u8", "Laser: ticks the tank is still frozen (R-WPN-007). Own tank only, 0 for the others (R-AI-003)."],
+        ["ammo", "u8[3]", "Uses left of each stored weapon. Own tank only, 0 for the others (R-AI-003)."],
+        ["cooldown", "u8", "Shotgun: ticks until the next shot is allowed (R-WPN-005). Own tank only."],
+        ["gun", "u16", "Gatling: consecutive ticks the trigger has been held (R-WPN-006). Own tank only."],
+        ["burst", "u8", "Gatling: rounds fired since the trigger was pressed. Own tank only."],
         ["_pad0", "u8", ""]
       ]
     },

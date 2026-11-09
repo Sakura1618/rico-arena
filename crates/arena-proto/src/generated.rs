@@ -407,15 +407,15 @@ pub struct Tank {
     pub shield: u16,
     /// Stored weapons in pickup order, Weapon enum; the first is in use (R-WPN-001).
     pub held: [u8; 3],
-    /// Laser: ticks the tank is still frozen (R-WPN-007).
+    /// Laser: ticks the tank is still frozen (R-WPN-007). Own tank only, 0 for the others (R-AI-003).
     pub freeze: u8,
-    /// Uses left of each stored weapon.
+    /// Uses left of each stored weapon. Own tank only, 0 for the others (R-AI-003).
     pub ammo: [u8; 3],
-    /// Shotgun: ticks until the next shot is allowed (R-WPN-005).
+    /// Shotgun: ticks until the next shot is allowed (R-WPN-005). Own tank only.
     pub cooldown: u8,
-    /// Gatling: consecutive ticks the trigger has been held (R-WPN-006).
+    /// Gatling: consecutive ticks the trigger has been held (R-WPN-006). Own tank only.
     pub gun: u16,
-    /// Gatling: rounds fired since the trigger was pressed.
+    /// Gatling: rounds fired since the trigger was pressed. Own tank only.
     pub burst: u8,
     pub _pad0: u8,
 }

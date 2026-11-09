@@ -21,7 +21,7 @@
     barrelHalf: X.arena_param(3), bulletR: X.arena_param(4), wall: X.arena_param(5),
     cell: X.arena_param(6), levels: X.arena_param(12),
   };
-  const SNAP = 325 + 8 * 384; // snapshot layout: crates/arena-wasm/src/lib.rs (kernel v3)
+  const SNAP = 325 + 8 * 384; // snapshot layout: crates/arena-wasm/src/lib.rs (kernel v3 and later)
   const hex64 = (v) => BigInt.asUintN(64, BigInt(v)).toString(16).padStart(16, '0');
   $('kver').textContent = X.arena_kernel_version();
   $('rules').textContent = hex64(X.arena_rules_hash());

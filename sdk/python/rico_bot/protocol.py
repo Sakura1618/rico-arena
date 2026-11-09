@@ -448,9 +448,9 @@ class State:
             struct.unpack_from("<H", b, o + 20)[0],
             struct.unpack_from("<H", b, o + 22)[0],
             [Tank.read(b, o + 24 + i * 32) for i in range(4)],
-            [Bullet.read(b, o + 152 + i * 28) for i in range(384)],
-            [Crate.read(b, o + 10904 + i * 4) for i in range(4)],
-            [Mine.read(b, o + 10920 + i * 16) for i in range(48)],
+            [Bullet.read(b, o + 152 + i * 28) for i in range(min(384, struct.unpack_from("<H", b, o + 20)[0]))],
+            [Crate.read(b, o + 10904 + i * 4) for i in range(min(4, struct.unpack_from("<B", b, o + 19)[0]))],
+            [Mine.read(b, o + 10920 + i * 16) for i in range(min(48, struct.unpack_from("<H", b, o + 22)[0]))],
         )
 
     def write(self, b, o: int = 0) -> None:

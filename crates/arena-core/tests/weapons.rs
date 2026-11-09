@@ -354,6 +354,56 @@ fn shield_absorbs_shots_from_outside_and_expires() {
 }
 
 #[test]
+fn a_shot_fired_inside_a_shield_comes_back_and_kills() {
+    // R-WPN-010: the shield the shot was fired inside never absorbs it, even after it has
+    // left the circle and bounced back from a wall 1.5 cells away.
+    let mut w = arena(8, 1);
+    give(&mut w, weapon::SHIELD);
+    w.place_tank_for_tests(0, cell(1), cell(0), 32_768);
+    stepped(&mut w, &fire());
+    assert_eq!(w.bullets().len(), 1);
+    assert_eq!(w.bullets()[0].exempt, 1);
+    let mut killed = false;
+    for _ in 0..200 {
+        let shielded = w.tanks()[0].arms.shield > 0;
+        stepped(&mut w, &idle());
+        assert_eq!(w.events().absorbed, 0);
+        if w.events().destroyed & 1 != 0 {
+            assert!(shielded, "the shield was still up");
+            assert_eq!(w.events().killers[0], 1, "own shot");
+            killed = true;
+            break;
+        }
+    }
+    assert!(killed);
+}
+
+#[test]
+fn a_point_blank_shot_is_absorbed_on_the_way_out() {
+    // Seat 1 stands half a cell from the shielded seat 0: its centre is outside the shield
+    // but its muzzle is inside, so the shot enters the shield during the launch sweep.
+    let mut w = arena(8, 1);
+    give(&mut w, weapon::SHIELD);
+    w.place_tank_for_tests(0, cell(3), cell(0), 49_152);
+    w.place_tank_for_tests(1, cell(3) + CELL / 2, cell(0), 32_768);
+    let shot = [
+        Input::default(),
+        Input {
+            fire: true,
+            ..Input::default()
+        },
+    ];
+    stepped(&mut w, &shot);
+    assert_eq!(w.events().fired, 2);
+    assert_eq!(w.events().absorbed, 1);
+    assert!(w.bullets().is_empty());
+    for _ in 0..30 {
+        stepped(&mut w, &idle());
+    }
+    assert!(w.tanks()[0].alive && w.tanks()[1].alive);
+}
+
+#[test]
 fn crates_appear_on_schedule_up_to_the_cap() {
     let mut w = World::new(Config::duel(false).with_weapons(true), round_seed(11, 0));
     while w.phase() == Phase::Countdown {

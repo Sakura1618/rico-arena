@@ -28,7 +28,7 @@ export interface Exports {
   arena_policy_bot(seat: number, index: number): void;
   arena_decides_now(): number;
   arena_msg_start(seat: number, decideUs: number, startUs: number): number;
-  arena_msg_state(skipped: number): number;
+  arena_msg_state(seat: number, skipped: number): number;
   arena_action(seat: number): number;
   arena_replay_load(): number;
   arena_replay_meta(): number;

@@ -15,7 +15,7 @@ def random_actions(rng, agents):
 
 def test_versions_and_layout():
     v = ra.versions()
-    assert v["api"] == 2 and v["obs"] == 2 and v["bot"] == 2 and v["kernel"] == 3
+    assert v["api"] == 2 and v["obs"] == 2 and v["bot"] == 2 and v["kernel"] == 4
     assert len(v["rules_hash"]) == 16
     layout = ra.obs_layout()
     at = 0

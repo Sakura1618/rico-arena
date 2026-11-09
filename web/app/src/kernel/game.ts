@@ -365,7 +365,7 @@ export class Game {
             break;
           }
           if (!b.pending) {
-            const len = x.arena_msg_state(b.skipped ? 1 : 0);
+            const len = x.arena_msg_state(seat, b.skipped ? 1 : 0);
             b.request(this.k.out(len));
           }
           const p = b.pending!;
@@ -408,7 +408,7 @@ export class Game {
     if (x.arena_decides_now() !== 1) return;
     this.server.forEach((b, seat) => {
       if (!b || !b.ready || b.pending || b.failed || (this.forfeit >> seat) & 1) return;
-      b.request(this.k.out(x.arena_msg_state(b.skipped ? 1 : 0)));
+      b.request(this.k.out(x.arena_msg_state(seat, b.skipped ? 1 : 0)));
     });
   }
 

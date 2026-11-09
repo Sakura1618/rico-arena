@@ -94,4 +94,4 @@ pub fn action_input(a: &Action) -> Result<Input, Fault> {
     })
 }
 
-pub use arena_proto::world::{in_play, input_action, start_message, state_message};
+pub use arena_proto::world::{for_seat, in_play, input_action, start_message, state_message};
