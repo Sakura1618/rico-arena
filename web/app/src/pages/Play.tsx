@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, type BotInfo } from '../api/client';
 import { sfx } from '../audio/sfx';
-import { BannerView, hudKey, useRenderer } from '../components/stage';
+import { armsText, BannerView, hudKey, useRenderer } from '../components/stage';
 import policyUrl from '../generated/duel-m3.policy?url';
 import { loadBytes } from '../kernel/bytes';
 import { Game, MODES, seatName, type ModeName, type SeatSpec } from '../kernel/game';
@@ -73,6 +73,7 @@ export function Play() {
     const saved = recalled.seats as string[] | undefined;
     return saved && saved.length === MODES[mode].players ? saved : defaultSeats(mode);
   });
+  const [weapons, setWeapons] = useState<boolean>(handed?.weapons ?? (recalled.weapons as boolean | undefined) ?? true);
   const [bots, setBots] = useState<BotInfo[]>([]);
   const [hud, setHud] = useState<{ view: View | null; key: string }>({ view: null, key: '' });
   const [paused, setPaused] = useState(false);
@@ -103,6 +104,7 @@ export function Play() {
         const g = await Game.start({
           mode,
           seats: specs,
+          weapons,
           // the server may be found after the page opened: always try it when served over HTTP
           botUrl: location.protocol.startsWith('http') && !STANDALONE ? wsUrl('/bot') : undefined,
           onFrame: (view) => {
@@ -152,13 +154,13 @@ export function Play() {
     return () => removeEventListener('keydown', onKey);
   }, []);
 
-  async function restart(m = mode, s = seats) {
+  async function restart(m = mode, s = seats, w = weapons) {
     setNotice(null);
     setError(null);
-    remember({ mode: m, seats: s });
+    remember({ mode: m, seats: s, weapons: w });
     try {
       const specs = await Promise.all(s.map((x) => toSpec(x, bots)));
-      game.current?.restart(m, specs);
+      game.current?.restart(m, specs, w);
       setPaused(false);
       game.current?.pause(false);
     } catch (err) {
@@ -201,7 +203,10 @@ export function Play() {
             {view?.match.names.map((name, i) => (
               <div className="seat-row" key={i} style={{ ['--c' as string]: `var(--seat-${i + 1})` }}>
                 <span className="seat-badge">{i + 1}</span>
-                <span className="name" title={name}>{name}</span>
+                <span className="name" title={name}>
+                  {name}
+                  {armsText(view.cur.tanks[i]) && <small className="arms" data-testid={`arms-${i}`}>{armsText(view.cur.tanks[i])}</small>}
+                </span>
                 <span className="score num">{sc[i]}</span>
               </div>
             ))}
@@ -239,6 +244,18 @@ export function Play() {
                 </select>
               </label>
             ))}
+            <label className="check">
+              <input
+                type="checkbox"
+                id="weapons"
+                checked={weapons}
+                onChange={(e) => {
+                  setWeapons(e.target.checked);
+                  void restart(mode, seats, e.target.checked);
+                }}
+              />
+              道具箱与武器
+            </label>
             <div className="row">
               <button className="primary" id="restart" onClick={() => restart()}>新对局</button>
               <button id="pause" aria-pressed={paused} onClick={() => game.current && setPaused(game.current.pause())}>
@@ -306,7 +323,15 @@ function TouchPad() {
       <button {...hold(1, 0)} aria-label="前进">▲</button>
       <button {...hold(0, 1)} aria-label="右转">⟳</button>
       <button {...hold(-1, 0)} aria-label="后退">▼</button>
-      <button className="primary" onPointerDown={() => (virtualPad.p1.fire = true)} aria-label="开火">开火</button>
+      <button
+        className="primary"
+        onPointerDown={() => Object.assign(virtualPad.p1, { fire: true, holding: true })}
+        onPointerUp={() => (virtualPad.p1.holding = false)}
+        onPointerLeave={() => (virtualPad.p1.holding = false)}
+        aria-label="开火"
+      >
+        开火
+      </button>
     </div>
   );
 }

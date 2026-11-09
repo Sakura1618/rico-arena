@@ -50,6 +50,8 @@ pub struct GameRecord {
     pub mode: &'static str,
     pub players: u8,
     pub symmetric: bool,
+    /// Crates and weapons were on (R-CRATE-001).
+    pub weapons: bool,
     pub seed: u64,
     /// Bot index (into the season's bot list) per seat.
     pub entrants: Vec<usize>,
@@ -223,6 +225,7 @@ pub fn play(
         mode: mode_name(&config),
         players: config.players,
         symmetric: config.symmetric,
+        weapons: config.weapons,
         seed,
         entrants,
         sides,

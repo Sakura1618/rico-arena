@@ -94,6 +94,9 @@ pub struct Block {
     pub games: u32,
     #[serde(default)]
     pub symmetric: bool,
+    /// Crates and weapons (rulebook v2, R-CRATE-001).
+    #[serde(default)]
+    pub weapons: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -159,7 +162,7 @@ pub fn schedule(cfg: &SeasonConfig) -> Vec<GameSpec> {
                 for entrants in [vec![a, b], vec![b, a]] {
                     games.push(GameSpec {
                         index: games.len() as u32,
-                        config: Config::duel(d.symmetric),
+                        config: Config::duel(d.symmetric).with_weapons(d.weapons),
                         seed,
                         entrants,
                     });
@@ -192,7 +195,7 @@ pub fn schedule(cfg: &SeasonConfig) -> Vec<GameSpec> {
                 let entrants = (0..players).map(|s| group[(s + turn) % players]).collect();
                 games.push(GameSpec {
                     index: games.len() as u32,
-                    config: Config::free_for_all(f.symmetric),
+                    config: Config::free_for_all(f.symmetric).with_weapons(f.weapons),
                     seed: round_seed(ffa_seed, g),
                     entrants,
                 });

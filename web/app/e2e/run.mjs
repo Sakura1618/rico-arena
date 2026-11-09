@@ -114,6 +114,29 @@ for (const theme of THEMES) {
     await p.keyboard.up('KeyD');
     const b = await p.evaluate(() => ({ ...window.__game.lastView.cur.tanks[0], cell: window.__game.k.P.cell }));
     check(`${theme} play: keyboard drives 1P`, Math.hypot(b.x - a.x, b.y - a.y) > b.cell * 0.05 && b.angle !== a.angle, { moved: (Math.hypot(b.x - a.x, b.y - a.y) / b.cell).toFixed(2), turned: b.angle - a.angle });
+    // weapons (rulebook v2): crates next to the tanks at the start of every round, so two
+    // built-in bots reach them before the round ends; they pick them up and fire them
+    await p.selectOption('select[data-seat="0"]', 'builtin');
+    const arms = await p.evaluate(async () => {
+      const g = window.__game, kinds = new Set(), held = new Set();
+      let last = -1, hud = false;
+      const t0 = performance.now();
+      while (performance.now() - t0 < 12000) {
+        await new Promise((r) => requestAnimationFrame(r));
+        const s = g.lastView.cur;
+        if (s.phase === 1 && s.playTicks < 10 && g.match.round !== last) {
+          last = g.match.round;
+          g.k.x.arena_debug_crates(last * 3);
+        }
+        for (const x of s.bullets) kinds.add(x.kind);
+        for (const t of s.tanks) for (const w of t.held) if (w) held.add(w);
+        if (s.tanks.some((t) => t.shield > 0)) held.add(7);
+        hud ||= !!document.querySelector('[data-testid^="arms-"]');
+      }
+      return { weapons: g.lastView.cur.weapons, kinds: [...kinds].sort(), held: [...held].sort(), hud, rounds: last + 1 };
+    });
+    check(`${theme} play: weapons are picked up, fired and drawn`, arms.weapons && arms.held.length >= 3 && arms.kinds.some((k) => k > 1) && arms.hud, arms);
+    await p.screenshot({ path: join(OUT, `${theme}-weapons.png`) });
     await p.close();
   }
 

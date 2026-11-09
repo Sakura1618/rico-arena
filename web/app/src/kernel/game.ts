@@ -7,6 +7,7 @@
 import { angleRad, type Banner, type GameEvent, type MatchInfo, type View } from './geometry';
 import { readHuman, type Human } from './input';
 import { bounceHit, Kernel, killerOf, PHASE, type Params, type Snapshot } from './wasm';
+import { SHOT, WEAPON } from './weapons';
 
 export const MODES = {
   duel: { code: 0, players: 2, label: '1v1' },
@@ -42,6 +43,23 @@ export interface GameOptions {
   onNotice?: (text: string) => void;
   /** WebSocket URL of the server's bot relay (`/api/bot`). */
   botUrl?: string;
+  /** Crates and weapons (rulebook v2); on unless switched off. */
+  weapons?: boolean;
+}
+
+/** Laser sights of the tanks holding a laser (R-WPN-007), from the kernel's aim trace in the
+ * play world (`src` 0) or the replay (1). */
+export function laserSights(k: Kernel, src: number, s: Snapshot): { seat: number; pts: number[] }[] {
+  const out: { seat: number; pts: number[] }[] = [];
+  if (!s.weapons || s.phase === PHASE.over) return out;
+  s.tanks.forEach((t, seat) => {
+    if (!t.alive || t.held[0] !== WEAPON.laser) return;
+    const n = k.x.arena_aim(src, seat, k.P.laserLife);
+    if (n < 2) return;
+    const v = new Int32Array(k.out(n * 8).buffer);
+    out.push({ seat, pts: Array.from(v) });
+  });
+  return out;
 }
 
 const STEP = 1000 / 60;
@@ -67,9 +85,27 @@ export function diffEvents(a: Snapshot, b: Snapshot, P: Params): GameEvent[] {
       out.push({ type: 'destroy', seat: i, x: p.x, y: p.y, angle: p.angle, by: killerOf(b.killers, i), bounced: bounceHit(b.killers, i) });
     }
     if ((b.respawned >> i) & 1) out.push({ type: 'respawn', seat: i, x: t.x, y: t.y });
+    if ((b.picked >> i) & 1) {
+      // the crate this tank took: the one gone from the map nearest to it
+      const gone = a.crates.filter((c) => !b.crates.some((d) => d.col === c.col && d.row === c.row));
+      const at = (c: { col: number; row: number }) => [(c.col + 0.5) * P.cell, (c.row + 0.5) * P.cell];
+      let best = gone[0];
+      for (const c of gone) {
+        const [x, y] = at(c), [bx, by] = at(best);
+        if (Math.hypot(x - t.x, y - t.y) < Math.hypot(bx - t.x, by - t.y)) best = c;
+      }
+      if (best) out.push({ type: 'pickup', seat: i, weapon: best.weapon, x: at(best)[0], y: at(best)[1] });
+    }
+    if ((b.absorbed >> i) & 1) out.push({ type: 'blocked', seat: i, x: t.x, y: t.y });
+  }
+  if (b.exploded) {
+    for (const m of a.mines) if (!b.mines.some((n) => n.id === m.id)) out.push({ type: 'explode', x: m.x, y: m.y });
   }
   const before = new Map(a.bullets.map((x) => [x.id, x] as const));
   for (const bl of b.bullets) {
+    // bullets, twin bullets and the laser: pellets, rounds and fragments would only add noise,
+    // and a missile changes direction when it steers
+    if (bl.kind !== SHOT.bullet && bl.kind !== SHOT.twin && bl.kind !== SHOT.laser) continue;
     const o = before.get(bl.id);
     if (o && (Math.sign(o.vx) !== Math.sign(bl.vx) || Math.sign(o.vy) !== Math.sign(bl.vy))) {
       out.push({ type: 'bounce', owner: bl.owner, x: bl.x, y: bl.y });
@@ -83,7 +119,7 @@ export function seatLabel(s: SeatSpec): string {
     case 'human':
       return s.who === 'p1' ? 'human-1' : 'human-2';
     case 'builtin':
-      return 'builtin@1';
+      return 'builtin@2';
     case 'policy':
       return `policy:${s.name}`;
     case 'server':
@@ -266,7 +302,7 @@ export class Game {
     this.k.put(this.match.seats.map(seatLabel).join('\n'));
     x.arena_labels();
     const seed = x.arena_round_seed(this.match.seed, this.match.round);
-    if (x.arena_new(m.code, m.players, 0, seed) !== 0) throw new Error('invalid mode');
+    if (x.arena_new(m.code, m.players, this.o.weapons === false ? 0 : 2, seed) !== 0) throw new Error('invalid mode');
     this.mapSerial += 1;
     this.fedTick = -1;
     this.prev = null;
@@ -305,7 +341,7 @@ export class Game {
       switch (s.kind) {
         case 'human': {
           const i = readHuman(s.who);
-          x.arena_input(seat, i.mv, i.turn, i.fire ? 1 : 0);
+          x.arena_input(seat, i.mv, i.turn, i.fire ? 1 : 0, i.hold ? 1 : 0);
           break;
         }
         case 'builtin':
@@ -315,13 +351,13 @@ export class Game {
           x.arena_policy_bot(seat, this.policyIndex.get(s.name)!);
           break;
         case 'idle':
-          x.arena_input(seat, 0, 0, 0);
+          x.arena_input(seat, 0, 0, 0, 0);
           break;
         case 'server': {
           const b = this.server[seat];
           if (!b || !decides) break;
           if (b.failed || (this.forfeit >> seat) & 1) {
-            x.arena_input(seat, 0, 0, 0);
+            x.arena_input(seat, 0, 0, 0, 0);
             break;
           }
           if (!b.ready) {
@@ -461,6 +497,7 @@ export class Game {
       banner: this.banner(),
       paused: this.pausedFlag,
       now,
+      sights: laserSights(this.k, 0, this.cur),
     };
     this.lastView = view;
     try {
@@ -471,8 +508,9 @@ export class Game {
     this.raf = requestAnimationFrame((t) => this.frame(t));
   }
 
-  /** A new match: new seed, scores reset. */
-  restart(mode?: ModeName, seats?: SeatSpec[]): void {
+  /** A new match: new seed, scores reset. `weapons` switches crates on or off. */
+  restart(mode?: ModeName, seats?: SeatSpec[], weapons?: boolean): void {
+    if (weapons !== undefined) this.o.weapons = weapons;
     if (mode) {
       const m = MODES[mode];
       this.match.modeName = mode;

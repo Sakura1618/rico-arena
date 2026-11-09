@@ -2,6 +2,7 @@
 // leave streaks, hits burst into sparks and leave a scorch that glows for the round.
 import { bulletsAt, isActive, tankAt, walls, type DrawnTank, type GameEvent, type View, type Wall } from '../kernel/geometry';
 import type { Params } from '../kernel/wasm';
+import { makeArms } from './arms';
 import { fitBoard, sizeCanvas, type Renderer, type RendererOptions } from './types';
 
 const LED = '"Silkscreen", "Noto Sans SC", "Microsoft YaHei", monospace';
@@ -16,6 +17,7 @@ export function neon(canvas: HTMLCanvasElement, o: RendererOptions): Renderer {
   const reduce = o.reducedMotion;
   const TUBE = o.tok('tube'), GLOW = o.tok('tube-glow');
   const SEAT = [o.tok('seat-1'), o.tok('seat-2'), o.tok('seat-3'), o.tok('seat-4')];
+  const arms = makeArms({ seat: SEAT, ink: TUBE, face: '#0b0830', edge: TUBE, glow: 12, light: true });
 
   const box = { W: 0, H: 0, dpr: 1 };
   let S = 1, ox = 0, oy = 0;
@@ -113,6 +115,7 @@ export function neon(canvas: HTMLCanvasElement, o: RendererOptions): Renderer {
     if (e.type === 'roundStart') {
       parts.length = rings.length = flashes.length = 0;
       trails.clear();
+      arms.reset();
       scorch?.getContext('2d')!.clearRect(0, 0, scorch.width, scorch.height);
       powerAt = now;
     } else if (e.type === 'fire') {
@@ -141,7 +144,7 @@ export function neon(canvas: HTMLCanvasElement, o: RendererOptions): Renderer {
 
   // ---- drawing ---------------------------------------------------------------------------------
   let shx = 0, shy = 0;
-  function drawTank(P: Params, t: DrawnTank, i: number) {
+  function drawTank(P: Params, t: DrawnTank, i: number, weapon: number) {
     const { dpr } = box;
     ctx.save();
     ctx.translate(t.x, t.y);
@@ -174,6 +177,8 @@ export function neon(canvas: HTMLCanvasElement, o: RendererOptions): Renderer {
       ctx.fillRect(x, -hw * 0.86, px(2.5), px(2.5));
       ctx.fillRect(x, hw * 0.86 - px(2.5), px(2.5), px(2.5));
     }
+    ctx.globalCompositeOperation = 'source-over';
+    arms.turret(ctx, P, weapon, px);
     ctx.restore();
     // numeral above, upright
     ctx.save();
@@ -218,11 +223,15 @@ export function neon(canvas: HTMLCanvasElement, o: RendererOptions): Renderer {
     ctx.setTransform(S, 0, 0, S, ox + shx, oy + shy);
 
     // bullets: trails of the last drawn positions, then the bright head
+    arms.crates(ctx, view, px);
+    arms.mines(ctx, view, px);
+    arms.shots(ctx, view, px, dpr);
     const bullets = bulletsAt(view);
     const live = new Set<number>();
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
     for (const b of bullets) {
+      if (b.kind > 1) continue;
       live.add(b.id);
       let tr = trails.get(b.id);
       if (!tr) { tr = []; trails.set(b.id, tr); }
@@ -247,10 +256,15 @@ export function neon(canvas: HTMLCanvasElement, o: RendererOptions): Renderer {
     for (const id of trails.keys()) if (!live.has(id)) trails.delete(id);
     ctx.globalCompositeOperation = 'source-over';
 
+    const drawn = [];
     for (let i = 0; i < view.cur.players; i++) {
       const t = tankAt(view, i);
-      if (t.alive) drawTank(P, t, i);
+      drawn.push(t);
+      if (t.alive) drawTank(P, t, i, view.cur.tanks[i].held[0]);
     }
+    ctx.setTransform(S, 0, 0, S, ox + shx, oy + shy);
+    arms.shields(ctx, view, px, drawn);
+    arms.sights(ctx, view, px);
 
     // effects in screen space
     ctx.setTransform(1, 0, 0, 1, shx, shy);

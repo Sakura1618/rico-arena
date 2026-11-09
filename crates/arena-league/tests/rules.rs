@@ -64,6 +64,7 @@ fn record(index: u32, mode: &'static str, entrants: Vec<usize>, ranks: Vec<u32>)
         mode,
         players: n as u8,
         symmetric: true,
+        weapons: false,
         seed: index as u64,
         sides: (0..n as u8).collect(),
         entrants,

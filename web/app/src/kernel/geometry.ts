@@ -55,6 +55,11 @@ export interface View {
   banner: Banner | null;
   paused: boolean;
   now: number;
+  /** Laser sights: for each tank holding a laser, where a shot fired now would go (corners
+   * of the path, kernel units). Everyone sees them (R-WPN-007). */
+  sights?: { seat: number; pts: number[] }[];
+  /** Spectators (replays) also see hidden mines, faintly. */
+  spectator?: boolean;
 }
 
 export interface MatchInfo {
@@ -75,6 +80,9 @@ export type GameEvent =
   | { type: 'bounce'; owner: number; x: number; y: number }
   | { type: 'destroy'; seat: number; x: number; y: number; angle: number; by: number; bounced: boolean }
   | { type: 'respawn'; seat: number; x: number; y: number }
+  | { type: 'pickup'; seat: number; weapon: number; x: number; y: number }
+  | { type: 'blocked'; seat: number; x: number; y: number }
+  | { type: 'explode'; x: number; y: number }
   | { type: 'roundStart'; round: number; switched?: boolean }
   | { type: 'roundEnd'; round: number; winner: number; text: string };
 
@@ -100,6 +108,9 @@ export interface DrawnBullet {
   owner: number;
   armed: boolean;
   life: number;
+  kind: number;
+  /** Direction of travel, radians. */
+  rad: number;
 }
 
 /** Bullets drawn between ticks, matched by id. A bullet that reflected inside the tick is
@@ -109,9 +120,8 @@ export function bulletsAt(view: View): DrawnBullet[] {
   return view.cur.bullets.map((b) => {
     const a = before.get(b.id);
     const straight = a && Math.sign(a.vx) === Math.sign(b.vx) && Math.sign(a.vy) === Math.sign(b.vy);
-    return straight
-      ? { id: b.id, x: lerp(a.x, b.x, view.alpha), y: lerp(a.y, b.y, view.alpha), owner: b.owner, armed: b.armed, life: b.life }
-      : { id: b.id, x: b.x, y: b.y, owner: b.owner, armed: b.armed, life: b.life };
+    const rest = { id: b.id, owner: b.owner, armed: b.armed, life: b.life, kind: b.kind, rad: Math.atan2(b.vy, b.vx) };
+    return straight ? { ...rest, x: lerp(a.x, b.x, view.alpha), y: lerp(a.y, b.y, view.alpha) } : { ...rest, x: b.x, y: b.y };
   });
 }
 

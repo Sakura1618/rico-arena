@@ -1,7 +1,7 @@
 // A replay in the page: loads it into its own kernel instance, scans it once for the
 // timeline (shots, hits) and the bullet paths, then plays and seeks. Seeking goes through
 // the kernel's keyframes (every 120 ticks), so any tick is at most 119 steps away.
-import { diffEvents } from './game';
+import { diffEvents, laserSights } from './game';
 import type { GameEvent, MatchInfo, View } from './geometry';
 import type { BulletPath, HitMark } from '../render/overlay';
 import { bounceHit, Kernel, killerOf, PHASE, readSnapshot, type Snapshot } from './wasm';
@@ -14,6 +14,8 @@ export interface ReplayMeta {
   mode: number;
   players: number;
   symmetric: boolean;
+  /** Crates and weapons were on. */
+  weapons: boolean;
   seed: string;
   seats: string[];
   end: number;
@@ -205,6 +207,17 @@ export class ReplayPlayer {
         : atEnd && m.outcome !== -2
           ? { kind: 'result' as const, winner: m.outcome, text: m.outcome >= 0 ? (m.mode === 2 ? `${m.outcome === 0 ? '甲' : '乙'}队获胜` : `${m.outcome + 1} 号获胜`) : '平局' }
           : null;
-    return { prev: this.prev ?? this.cur, cur: this.cur, alpha, P: this.k.P, match, banner, paused, now };
+    return {
+      prev: this.prev ?? this.cur,
+      cur: this.cur,
+      alpha,
+      P: this.k.P,
+      match,
+      banner,
+      paused,
+      now,
+      sights: laserSights(this.k, 1, this.cur),
+      spectator: true,
+    };
   }
 }

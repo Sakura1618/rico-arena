@@ -15,7 +15,7 @@ def random_actions(rng, agents):
 
 def test_versions_and_layout():
     v = ra.versions()
-    assert v["api"] == 1 and v["obs"] == 1 and v["bot"] == 1 and v["kernel"] == 2
+    assert v["api"] == 2 and v["obs"] == 2 and v["bot"] == 2 and v["kernel"] == 3
     assert len(v["rules_hash"]) == 16
     layout = ra.obs_layout()
     at = 0
@@ -204,3 +204,16 @@ def test_teams_evaluation_runs():
     r = play_vs_bot(policy, torch.device("cpu"), "teams", rounds=64, envs=16, seed=3)
     assert r["rounds"] >= 64
     assert abs(r["win"] + r["draw"] + r["loss"] - 1.0) < 1e-3
+
+
+def test_weapons_switch_on_crates():
+    env = VecArena("duel", 4, seed=9, weapons=True)
+    assert env.env.weapons
+    env.reset()
+    # Crates appear within the first 16 s of play (R-CRATE-002): the crate section fills.
+    _, offset, slots, width = [s for s in ra.obs_layout() if s[0] == "crates"][0]
+    seen = False
+    for _ in range(600):
+        env.step()
+        seen |= bool(env.obs[:, offset].any())
+    assert seen

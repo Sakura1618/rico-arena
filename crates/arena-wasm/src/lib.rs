@@ -288,6 +288,22 @@ pub extern "C" fn arena_step() {
     });
 }
 
+/// Test support: puts crates of rotating kinds next to the play world's tanks
+/// (`arena_core::scenario::seed_crates`), so that end-to-end tests and the debug page reach
+/// every weapon quickly. Crates placed this way are not in the round's inputs, so its
+/// replay no longer verifies. Returns the crates now on the map.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "C" fn arena_debug_crates(salt: u32) -> u32 {
+    WORLD.with(|w| match w.borrow_mut().as_mut() {
+        Some(world) => {
+            arena_core::scenario::seed_crates(world, salt as u64, true);
+            world.crates().len() as u32
+        }
+        None => 0,
+    })
+}
+
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "C" fn arena_hash() -> u64 {
@@ -605,7 +621,7 @@ pub extern "C" fn arena_replay_meta() -> u32 {
         let r = p.replay();
         let seats: Vec<String> = r.seats.iter().map(|s| json_str(s)).collect();
         let text = format!(
-            "{{\"format\":{},\"kernel\":{},\"rules\":\"{:016x}\",\"api\":{},\"mode\":{},\"players\":{},\"symmetric\":{},\"seed\":\"{}\",\"seats\":[{}],\"end\":{},\"recordedEnd\":{},\"outcome\":{},\"forfeit\":{}}}",
+            "{{\"format\":{},\"kernel\":{},\"rules\":\"{:016x}\",\"api\":{},\"mode\":{},\"players\":{},\"symmetric\":{},\"weapons\":{},\"seed\":\"{}\",\"seats\":[{}],\"end\":{},\"recordedEnd\":{},\"outcome\":{},\"forfeit\":{}}}",
             r.cadence.format(),
             r.kernel_version,
             r.rules_hash,
@@ -613,6 +629,7 @@ pub extern "C" fn arena_replay_meta() -> u32 {
             r.config.mode as u8,
             r.config.players,
             r.config.symmetric,
+            r.config.weapons,
             r.seed,
             seats.join(","),
             p.end(),

@@ -97,6 +97,7 @@ export interface GameRecord {
   mode: string;
   players: number;
   symmetric: boolean;
+  weapons?: boolean;
   seed: number;
   /** Bot index per seat, into the season's bot list. */
   entrants: number[];
@@ -171,8 +172,8 @@ export const api = {
   createSeason: (body: {
     name: string;
     bots: string[];
-    duel?: { games: number; symmetric: boolean };
-    ffa?: { games: number };
+    duel?: { games: number; symmetric: boolean; weapons?: boolean };
+    ffa?: { games: number; weapons?: boolean };
     budget_us?: { decide: number; start: number };
     seed?: number;
     kind?: string;

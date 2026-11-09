@@ -10,6 +10,7 @@ export interface HumanInput {
   mv: number;
   turn: number;
   fire: boolean;
+  hold: boolean;
 }
 
 const KEYS: Record<Human, { up: string; down: string; left: string; right: string; fire: string[] }> = {
@@ -23,9 +24,9 @@ const down = new Set<string>();
 const pendingFire: Record<Human, boolean> = { p1: false, p2: false };
 const padWasFiring: boolean[] = [false, false];
 /** On-screen controls: axes in -1..1 and a fire latch. */
-export const virtualPad: Record<Human, { mv: number; turn: number; fire: boolean }> = {
-  p1: { mv: 0, turn: 0, fire: false },
-  p2: { mv: 0, turn: 0, fire: false },
+export const virtualPad: Record<Human, { mv: number; turn: number; fire: boolean; holding: boolean }> = {
+  p1: { mv: 0, turn: 0, fire: false, holding: false },
+  p2: { mv: 0, turn: 0, fire: false, holding: false },
 };
 
 const typing = (t: EventTarget | null) =>
@@ -75,7 +76,7 @@ function pad(index: number): HumanInput | null {
   const firing = b(0) || b(7);
   const fire = firing && !padWasFiring[index];
   padWasFiring[index] = firing;
-  return { mv, turn, fire };
+  return { mv, turn, fire, hold: firing };
 }
 
 const clamp = (v: number) => Math.max(-1, Math.min(1, v));
@@ -89,9 +90,11 @@ export function readHuman(who: Human): HumanInput {
   const mv = clamp(axis(k.down, k.up) + (g ? g.mv : 0) + v.mv);
   const turn = clamp(axis(k.left, k.right) + (g ? g.turn : 0) + v.turn);
   const fire = pendingFire[who] || (g ? g.fire : false) || v.fire;
+  // the trigger held down, for the gatling (R-FIRE-001)
+  const hold = fire || k.fire.some((c) => down.has(c)) || (g ? g.hold : false) || v.holding;
   pendingFire[who] = false;
   v.fire = false;
-  return { mv: Math.round(mv * 1024), turn: Math.round(turn * 1024), fire };
+  return { mv: Math.round(mv * 1024), turn: Math.round(turn * 1024), fire, hold };
 }
 
 /** Gamepads in use (standard mapping, a button pressed), for the UI. */

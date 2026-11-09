@@ -142,4 +142,4 @@ export function download(name: string, bytes: Uint8Array, type = 'application/oc
 }
 
 /** A match the play page should set up next (the training page's "watch two checkpoints"). */
-export const pendingPlay = observable<{ mode: 'duel' | 'ffa' | 'teams' | 'dm4'; seats: string[] } | null>(null);
+export const pendingPlay = observable<{ mode: 'duel' | 'ffa' | 'teams' | 'dm4'; seats: string[]; weapons?: boolean } | null>(null);

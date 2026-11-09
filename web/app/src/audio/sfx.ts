@@ -130,6 +130,17 @@ export class Sfx {
         this.tone(v.boom / 2, 40, 0.35, 0.4 * v.gain, 'sine', pan);
         if (this.theme === 'diorama') this.tone(900, 1800, 0.08, 0.2, 'triangle', pan); // the confetti pop
         break;
+      case 'pickup':
+        // a rising two-note chime
+        this.tone(v.tick * 1.5, v.tick * 1.5, 0.07, 0.2 * v.gain, 'triangle', pan);
+        setTimeout(() => this.tone(v.tick * 2, v.tick * 2, 0.1, 0.2 * v.gain, 'triangle', pan), 70);
+        break;
+      case 'blocked':
+        this.tone(1800, 900, 0.08, 0.15 * v.gain, 'sine', pan);
+        break;
+      case 'explode':
+        this.burst(v.boom * 1.3, 0.35, 0.7 * v.gain, pan);
+        break;
       case 'roundStart':
         this.lastCount = -1;
         break;

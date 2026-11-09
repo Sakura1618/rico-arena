@@ -3,6 +3,7 @@
 // bullets; a hit pops into paper confetti and the toy tips over.
 import { angleRad, bulletsAt, isActive, tankAt, walls, type GameEvent, type View } from '../kernel/geometry';
 import type { Params } from '../kernel/wasm';
+import { makeArms } from './arms';
 import { fitBoard, sizeCanvas, type Renderer, type RendererOptions } from './types';
 
 const ROUND = '"Fredoka", "ZCOOL KuaiLe", "Microsoft YaHei", sans-serif';
@@ -18,6 +19,7 @@ export function diorama(canvas: HTMLCanvasElement, o: RendererOptions): Renderer
   const reduce = o.reducedMotion;
   const ENAMEL = [o.tok('seat-1'), o.tok('seat-2'), o.tok('seat-3'), o.tok('seat-4')];
   const FELT = o.tok('felt');
+  const arms = makeArms({ seat: ENAMEL, ink: '#3a2a1c', face: '#f1dfb8', edge: '#7a5634', glow: 0, light: false });
 
   const box = { W: 0, H: 0, dpr: 1 };
   let S = 1, ox = 0, oy = 0;
@@ -131,6 +133,7 @@ export function diorama(canvas: HTMLCanvasElement, o: RendererOptions): Renderer
     if (e.type === 'roundStart') {
       puffs.length = confetti.length = 0;
       wrecks = [];
+      arms.reset();
     } else if (e.type === 'fire') {
       fireAt[e.seat] = now;
       puffs.push({ x: e.x, y: e.y, t0: now, life: 320, r: 0.55, color: '235,228,214' });
@@ -230,8 +233,12 @@ export function diorama(canvas: HTMLCanvasElement, o: RendererOptions): Renderer
       toy(P, w.x, w.y, angleRad(w.angle) + w.tip * (Math.PI / 2) * settle + wob, w.seat, 1, true);
       ctx.setTransform(S, 0, 0, S, ox, oy);
     }
+    arms.crates(ctx, view, px);
+    arms.mines(ctx, view, px);
+    arms.shots(ctx, view, px, box.dpr);
     // ball bearings
     for (const b of bulletsAt(view)) {
+      if (b.kind > 1) continue;
       ctx.fillStyle = 'rgba(0,0,0,0.3)';
       ctx.beginPath();
       ctx.arc(b.x + P.bulletR * 0.5, b.y + P.bulletR * 0.7, P.bulletR, 0, Math.PI * 2);
@@ -245,14 +252,22 @@ export function diorama(canvas: HTMLCanvasElement, o: RendererOptions): Renderer
       ctx.arc(b.x, b.y, P.bulletR, 0, Math.PI * 2);
       ctx.fill();
     }
+    const drawn = [];
     for (let i = 0; i < view.cur.players; i++) {
       const t = tankAt(view, i);
+      drawn.push(t);
       if (!t.alive) continue;
       const fa = now - fireAt[i];
       const squash = reduce || fa > 140 ? 1 : 1 - 0.12 * Math.sin((fa / 140) * Math.PI);
       toy(P, t.x, t.y, t.rad, i, squash, false);
       ctx.setTransform(S, 0, 0, S, ox, oy);
+      ctx.translate(t.x, t.y);
+      ctx.rotate(t.rad);
+      arms.turret(ctx, P, view.cur.tanks[i].held[0], px);
+      ctx.setTransform(S, 0, 0, S, ox, oy);
     }
+    arms.shields(ctx, view, px, drawn);
+    arms.sights(ctx, view, px);
     // puffs and confetti
     for (let k = puffs.length - 1; k >= 0; k--) {
       const p = puffs[k], age = now - p.t0;

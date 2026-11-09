@@ -10,10 +10,10 @@ export async function sampleReplay(mode: ModeName = 'dm4', seed?: bigint): Promi
   const x = k.x;
   const m = MODES[mode];
   const s = seed ?? BigInt(Math.floor(Math.random() * 2 ** 48));
-  k.put(Array.from({ length: m.players }, () => 'builtin@1').join('\n'));
+  k.put(Array.from({ length: m.players }, () => 'builtin@2').join('\n'));
   x.arena_labels();
   const t0 = performance.now();
-  if (x.arena_new(m.code, m.players, 0, s) !== 0) throw new Error('invalid mode');
+  if (x.arena_new(m.code, m.players, 2, s) !== 0) throw new Error('invalid mode');
   let ticks = 0;
   while (ticks < 20_000) {
     for (let seat = 0; seat < m.players; seat++) x.arena_bot(seat);

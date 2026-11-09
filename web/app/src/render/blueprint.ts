@@ -3,6 +3,7 @@
 // lines, hits annotated like a drawing revision.
 import { angleRad, bulletsAt, isActive, tankAt, walls, type DrawnTank, type GameEvent, type View } from '../kernel/geometry';
 import type { Params } from '../kernel/wasm';
+import { makeArms } from './arms';
 import { fitBoard, sizeCanvas, type Renderer, type RendererOptions } from './types';
 
 const GLYPH = ['①', '②', '③', '④'];
@@ -14,6 +15,7 @@ export function blueprint(canvas: HTMLCanvasElement, o: RendererOptions): Render
   const reduce = o.reducedMotion;
   const PAPER = o.tok('paper'), PAPER_DEEP = o.tok('paper-deep'), INK = o.tok('ink');
   const PENCIL = [o.tok('seat-1'), o.tok('seat-2'), o.tok('seat-3'), o.tok('seat-4')];
+  const arms = makeArms({ seat: PENCIL, ink: INK, face: 'rgba(12,42,74,0.95)', edge: INK, glow: 0, light: false });
 
   // ---- view transform: kernel units -> device pixels -----------------------------------------
   const box = { W: 0, H: 0, dpr: 1 };
@@ -131,6 +133,7 @@ export function blueprint(canvas: HTMLCanvasElement, o: RendererOptions): Render
       marks = [];
       revealAt = now;
       tick = -1;
+      arms.reset();
     } else if (e.type === 'fire') {
       fx.push({ kind: 'fire', x: e.x, y: e.y, t0: now, seat: e.seat, angle: e.angle });
     } else if (e.type === 'bounce') {
@@ -148,6 +151,7 @@ export function blueprint(canvas: HTMLCanvasElement, o: RendererOptions): Render
     tick = s.tick;
     const seen = new Set<number>();
     for (const b of s.bullets) {
+      if (b.kind > 1) continue; // weapon projectiles get no construction lines
       seen.add(b.id);
       let t = traces.get(b.id);
       if (!t) { t = { owner: b.owner, pts: [], gone: 0 }; traces.set(b.id, t); }
@@ -229,7 +233,7 @@ export function blueprint(canvas: HTMLCanvasElement, o: RendererOptions): Render
     }
   }
 
-  function drawTank(P: Params, t: DrawnTank, i: number) {
+  function drawTank(P: Params, t: DrawnTank, i: number, weapon: number) {
     const { dpr } = box;
     ctx.save();
     ctx.translate(t.x, t.y);
@@ -260,6 +264,7 @@ export function blueprint(canvas: HTMLCanvasElement, o: RendererOptions): Render
     ctx.beginPath();
     ctx.moveTo(-px(4), 0); ctx.lineTo(px(4), 0); ctx.moveTo(0, -px(4)); ctx.lineTo(0, px(4));
     ctx.stroke();
+    arms.turret(ctx, P, weapon, px);
     ctx.restore();
     // seat numeral in a balloon, upright
     ctx.save();
@@ -354,7 +359,11 @@ export function blueprint(canvas: HTMLCanvasElement, o: RendererOptions): Render
     ctx.setTransform(S, 0, 0, S, ox, oy);
     const bullets = bulletsAt(view);
     drawTraces(now, new Map(bullets.map((b) => [b.id, b])));
+    arms.crates(ctx, view, px);
+    arms.mines(ctx, view, px);
+    arms.shots(ctx, view, px, dpr);
     for (const b of bullets) {
+      if (b.kind > 1) continue;
       ctx.fillStyle = PENCIL[b.owner];
       ctx.strokeStyle = INK;
       ctx.lineWidth = px(1);
@@ -363,11 +372,15 @@ export function blueprint(canvas: HTMLCanvasElement, o: RendererOptions): Render
       ctx.fill();
       ctx.stroke();
     }
+    const drawn = [];
     for (let i = 0; i < view.cur.players; i++) {
       const t = tankAt(view, i);
-      if (t.alive) drawTank(P, t, i);
+      drawn.push(t);
+      if (t.alive) drawTank(P, t, i, view.cur.tanks[i].held[0]);
       ctx.setTransform(S, 0, 0, S, ox, oy);
     }
+    arms.shields(ctx, view, px, drawn);
+    arms.sights(ctx, view, px);
     drawFx(P, now);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }

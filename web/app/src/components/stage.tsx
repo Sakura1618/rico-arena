@@ -1,3 +1,4 @@
+import { WEAPON_NAME } from '../kernel/weapons';
 import { useEffect, useRef, type RefObject } from 'react';
 import type { Banner, View } from '../kernel/geometry';
 import { makeRenderer } from '../render/themes';
@@ -54,5 +55,14 @@ export function BannerView({ banner, paused, round }: { banner: Banner | null; p
 /** A key that changes only when what the HUD shows changes, so React re-renders rarely. */
 export function hudKey(v: View, scores: number[]): string {
   const b = v.banner;
-  return [v.match.round, scores.join(','), b ? `${b.kind}:${b.kind === 'countdown' ? b.seconds : b.text}` : '', v.paused ? 'p' : '', v.match.names.join('|')].join(';');
+  const arms = v.cur.tanks.map((t) => `${t.held.join('')}${t.shield > 0 ? 's' : ''}`).join(',');
+  return [v.match.round, scores.join(','), b ? `${b.kind}:${b.kind === 'countdown' ? b.seconds : b.text}` : '', v.paused ? 'p' : '', v.match.names.join('|'), arms].join(';');
+}
+
+/** A seat's weapons for the HUD: the stored ones in order, then the shield if it is up. */
+export function armsText(t: { held: number[]; ammo: number[]; shield: number } | undefined): string {
+  if (!t) return '';
+  const parts = t.held.filter((w) => w > 0).map((w) => WEAPON_NAME[w]);
+  if (t.shield > 0) parts.push('护盾');
+  return parts.join(' · ');
 }

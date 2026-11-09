@@ -104,6 +104,7 @@ function NewSeason({ bots, onCreated }: { bots: BotInfo[]; onCreated: (s: Season
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [perPair, setPerPair] = useState(40);
   const [symmetric, setSymmetric] = useState(true);
+  const [weapons, setWeapons] = useState(true);
   const [ffa, setFfa] = useState(0);
   const [decideUs, setDecideUs] = useState(1000);
   const [busy, setBusy] = useState(false);
@@ -120,8 +121,8 @@ function NewSeason({ bots, onCreated }: { bots: BotInfo[]; onCreated: (s: Season
       const s = await api.createSeason({
         name: name.trim() || `赛季 ${new Date().toLocaleString('zh-CN', { hour12: false })}`,
         bots: ids,
-        duel: duelGames > 0 ? { games: duelGames, symmetric } : undefined,
-        ffa: ids.length >= 4 && ffa > 0 ? { games: ffa } : undefined,
+        duel: duelGames > 0 ? { games: duelGames, symmetric, weapons } : undefined,
+        ffa: ids.length >= 4 && ffa > 0 ? { games: ffa, weapons } : undefined,
         budget_us: { decide: decideUs, start: decideUs * 100 },
       });
       onCreated(s);
@@ -180,6 +181,9 @@ function NewSeason({ bots, onCreated }: { bots: BotInfo[]; onCreated: (s: Season
           </label>
           <label className="inline" style={{ alignSelf: 'end' }}>
             <input type="checkbox" checked={symmetric} onChange={(e) => setSymmetric(e.target.checked)} /> 1v1 用对称地图
+          </label>
+          <label className="inline" style={{ alignSelf: 'end' }}>
+            <input type="checkbox" id="season-weapons" checked={weapons} onChange={(e) => setWeapons(e.target.checked)} /> 道具箱与武器
           </label>
         </div>
         <p className="muted small" style={{ margin: 0 }}>
