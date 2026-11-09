@@ -3,8 +3,9 @@
 //
 //   node e2e/run.mjs [--base http://127.0.0.1:8770] [--out e2e/out] [--only play,replay,league,training,phone] [--ci]
 //
-// --ci: CI machines have no GPU and two cores, so frame-rate checks are reported there but
-// do not fail the run; functional checks and replay seeking (50 ms) still do.
+// --ci: CI machines have no GPU and two cores, so checks that time drawing (frame rate,
+// a seek with its frame drawn) are reported there without failing the run; functional
+// checks and the kernel side of seeking (50 ms) still fail it.
 //
 // Without a server at --base (the app served as static files) the league and training
 // checks are skipped. Exit code 1 when any check fails. Results: <out>/results.json.
@@ -146,8 +147,25 @@ for (const theme of THEMES) {
       t.sort((a, b) => a - b);
       return { n: t.length, median: t[t.length >> 1], p99: t[Math.floor(t.length * 0.99)], max: t[t.length - 1] };
     });
-    check(`${theme} replay: timeline drag responds within 50 ms`, drag.n > 10 && drag.max <= 50, drag);
-    check(`${theme} replay: 300 random seeks within 50 ms`, !jumps.wrong && jumps.max <= 50, jumps);
+    // the kernel's part of a seek (keyframe, re-simulation, snapshot) does not depend on the
+    // graphics hardware; with the frame drawn it does, like the frame rate
+    const kernel = await p.evaluate(() => {
+      const pl = window.__replay.player;
+      const end = pl.end;
+      const t = [];
+      for (let i = 0; i < 300; i++) {
+        const tick = Math.floor(Math.random() * (end + 1));
+        const t0 = performance.now();
+        pl.seek(tick);
+        t.push(performance.now() - t0);
+        if (pl.tick !== tick) return { wrong: tick, got: pl.tick };
+      }
+      t.sort((a, b) => a - b);
+      return { n: t.length, median: t[t.length >> 1], p99: t[Math.floor(t.length * 0.99)], max: t[t.length - 1] };
+    });
+    check(`${theme} replay: kernel seeks within 50 ms`, !kernel.wrong && kernel.max <= 50, kernel);
+    check(`${theme} replay: timeline drag responds within 50 ms`, drag.n > 10 && drag.max <= 50, drag, true);
+    check(`${theme} replay: 300 random seeks within 50 ms, frame drawn`, !jumps.wrong && jumps.max <= 50, jumps, true);
     await p.click('[data-testid="verify"]');
     const verdict = await p.textContent('[data-testid="verdict"]');
     check(`${theme} replay: re-simulation matches every hash`, verdict.startsWith('通过'), verdict);
