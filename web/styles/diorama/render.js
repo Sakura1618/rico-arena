@@ -18,12 +18,13 @@ RicoArena.skin('diorama', '沙盘', (root, host) => {
 
   let W = 0, H = 0, dpr = 1, S = 1, ox = 0, oy = 0, cols = 0, rows = 0;
   let mapLayer = null;
+  let mapId = -1; // the map the cached board shows (view.cur.map)
   function fit(view) {
     const r = canvas.getBoundingClientRect();
     dpr = devicePixelRatio || 1;
     const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
     const s = view.cur;
-    if (w !== W || h !== H || s.cols !== cols || s.rows !== rows || !mapLayer) {
+    if (w !== W || h !== H || s.map !== mapId) {
       W = canvas.width = w;
       H = canvas.height = h;
       cols = s.cols;
@@ -32,6 +33,7 @@ RicoArena.skin('diorama', '沙盘', (root, host) => {
       S = Math.min((W - 2 * m) / (cols * C), (H - 2 * m) / (rows * C));
       ox = (W - cols * C * S) / 2;
       oy = (H - rows * C * S) / 2;
+      mapId = s.map;
       mapLayer = buildMap(view);
     }
   }

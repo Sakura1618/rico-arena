@@ -7,7 +7,9 @@
 //   const game = await RicoArena.run({ mode: 'duel', seats: ['p1', 'bot'], frame, event });
 //
 // frame(view) is called once per animation frame:
-//   view.prev, view.cur  snapshots of the previous and the current tick (see read())
+//   view.prev, view.cur  snapshots of the previous and the current tick (see read());
+//                        cur.map changes whenever a new map is dealt (every round), so a
+//                        skin that caches the board redraws it when cur.map differs
 //   view.alpha           0..1, how far the display is between prev and cur
 //   view.P               kernel constants in kernel units (cell, wall, tank size, ...)
 //   view.match           { mode, players, seats, round, totals, seed }
@@ -37,6 +39,7 @@ const RicoArena = (() => {
 
   let X = null;
   let lastView = null; // the last frame handed to the renderer, for tests (RicoArena.view)
+  let mapSerial = 0; // bumped for every new map; a skin redraws its cached board when it changes
   let P = null;
 
   async function boot() {
@@ -55,7 +58,7 @@ const RicoArena = (() => {
   function read() {
     const v = new Int32Array(X.memory.buffer, X.arena_snapshot(), SNAP);
     const s = {
-      tick: v[0], phase: v[1], timer: v[2], playTicks: v[3], overtime: v[4], outcome: v[5],
+      map: mapSerial, tick: v[0], phase: v[1], timer: v[2], playTicks: v[3], overtime: v[4], outcome: v[5],
       cols: v[6], rows: v[7], players: v[8], nb: v[9],
       destroyed: v[10], fired: v[11], respawned: v[12], mode: v[13],
       active: Array.from(v.subarray(16, 32)), hwall: Array.from(v.subarray(32, 49)), vwall: Array.from(v.subarray(49, 65)),
@@ -182,6 +185,7 @@ const RicoArena = (() => {
     function startRound() {
       const m = MODES[match.mode];
       if (X.arena_new(m.mode, m.players, 0, X.arena_round_seed(match.seed, match.round)) !== 0) throw new Error('invalid mode');
+      mapSerial += 1;
       cur = read();
       prev = null;
       hold = null;
