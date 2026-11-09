@@ -138,3 +138,35 @@ jobs:
         run: |
           . .venv/bin/activate
           cd python && python -m rico_arena.train.ppo --device cpu --no-compile --envs 64 --horizon 16 --iters 3 --eval-every 3 --eval-rounds 64 --run "$RUNNER_TEMP/ppo-smoke"
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Local server, Rust baseline bot, JavaScript runtime
+        run: |
+          cargo build --release -q -p arena-server
+          cargo build --manifest-path sdk/rust/Cargo.toml --release -q --target wasm32-unknown-unknown
+          npm ci --prefix runtime/js
+      - name: Web app (typecheck, build, single-file build)
+        working-directory: web/app
+        run: |
+          npm ci
+          npm run build
+          npm run build:single
+      - name: End to end in Chrome, all four areas under the three themes (frame rates reported, not gated)
+        run: |
+          ./target/release/arena-server --data "$RUNNER_TEMP/data" > "$RUNNER_TEMP/server.log" 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8770/api/info > /dev/null && break; sleep 1; done
+          cd web/app && node e2e/run.mjs --base http://127.0.0.1:8770 --ci
+      - name: Server log
+        if: always()
+        run: cat "$RUNNER_TEMP/server.log" || true

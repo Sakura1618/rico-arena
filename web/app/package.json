@@ -8,7 +8,7 @@
     "wasm": "node ../../scripts/build-app-wasm.mjs",
     "dev": "npm run wasm && vite",
     "build": "npm run wasm && tsc --noEmit && vite build",
-    "build:single": "npm run wasm && tsc --noEmit && vite build --mode single",
+    "build:single": "node ../../scripts/build-app-single.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "node e2e/run.mjs"

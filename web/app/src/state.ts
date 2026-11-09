@@ -74,8 +74,10 @@ async function probe() {
     clearTimeout(t);
   }
 }
-// served from a file or an artifact there is no server to find
-if (location.protocol.startsWith('http')) {
+/** The single-file build, shared as a page without the server. */
+export const STANDALONE = import.meta.env.MODE === 'single';
+// served from a file or as a shared page there is no server to find
+if (location.protocol.startsWith('http') && !STANDALONE) {
   void probe();
   setInterval(probe, 10_000);
 }

@@ -17,6 +17,7 @@
 mod api;
 mod bots;
 mod botws;
+mod guard;
 mod live;
 mod runs;
 mod seasons;

@@ -25,6 +25,7 @@
   --font-display: 'IBM Plex Mono', 'Noto Sans SC', 'Microsoft YaHei', monospace;
   --font-body: 'IBM Plex Sans Condensed', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: 'IBM Plex Mono', 'Noto Sans SC', 'Microsoft YaHei', monospace;
+  --font-code: 'IBM Plex Mono', ui-monospace, Consolas, monospace;
   --radius: 0px;
   --bw: 1px;
   --shadow: none;
@@ -60,6 +61,8 @@
   --font-display: 'Bungee', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
   --font-body: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: 'Silkscreen', 'Noto Sans SC', 'Microsoft YaHei', monospace;
+  /* Silkscreen has capitals only: identifiers keep their case in a system monospace */
+  --font-code: ui-monospace, 'Cascadia Mono', Consolas, 'Noto Sans SC', monospace;
   --radius: 10px;
   --bw: 1px;
   --shadow: 0 0 0 1px rgba(108, 88, 255, 0.35), 0 0 18px rgba(108, 88, 255, 0.28);
@@ -94,6 +97,7 @@
   --font-display: 'Fredoka', 'ZCOOL KuaiLe', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
   --font-body: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: 'Fredoka', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  --font-code: ui-monospace, 'Cascadia Mono', Consolas, 'Noto Sans SC', monospace;
   --radius: 12px;
   --bw: 2px;
   --shadow: 0 3px 0 #a9824f, 0 8px 18px rgba(0, 0, 0, 0.28);

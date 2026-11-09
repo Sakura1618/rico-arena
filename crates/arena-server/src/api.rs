@@ -156,6 +156,10 @@ pub fn router(app: Shared) -> Router {
         )
         .fallback_service(web)
         .layer(DefaultBodyLimit::max(64 << 20))
+        .layer(axum::middleware::from_fn_with_state(
+            crate::guard::Allowed::for_addr(app.cfg.addr),
+            crate::guard::check,
+        ))
         .with_state(app)
 }
 

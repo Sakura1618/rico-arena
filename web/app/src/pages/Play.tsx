@@ -9,7 +9,7 @@ import { Game, MODES, seatName, type ModeName, type SeatSpec } from '../kernel/g
 import { scores, type View } from '../kernel/geometry';
 import { gamepads, installKeyboard, touchOnly, virtualPad } from '../kernel/input';
 import { wsUrl } from '../api/client';
-import { addSessionReplay, download, go, pendingPlay, pendingReplay, recalled, remember, useServer, useSessionReplays, useTheme } from '../state';
+import { addSessionReplay, download, go, pendingPlay, pendingReplay, recalled, STANDALONE, remember, useServer, useSessionReplays, useTheme } from '../state';
 
 /** A seat choice in the menu: an id that maps to a SeatSpec. */
 interface Choice {
@@ -105,7 +105,7 @@ export function Play() {
           mode,
           seats: specs,
           // the server may be found after the page opened: always try it when served over HTTP
-          botUrl: location.protocol.startsWith('http') ? wsUrl('/bot') : undefined,
+          botUrl: location.protocol.startsWith('http') && !STANDALONE ? wsUrl('/bot') : undefined,
           onFrame: (view) => {
             roundRef.current = view.match.round;
             renderer.current?.frame(view);
