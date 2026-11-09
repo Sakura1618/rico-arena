@@ -2,7 +2,7 @@
 
 规则确定、可复现的坦克 AI 竞技平台：强化学习与脚本 bot 同台对战，内核用 Rust 编写，同一份代码运行在训练、联赛和浏览器里。
 
-当前阶段：M5 Web 前端已完成（报告 `docs/reports/m5.md`），等待决定是否开始 M6 武器批次一与第一赛季（开赛前的 G4 定赛季规则和官方算力预算）。规则书 v1 第 3 次修订、内核 `KERNEL_VERSION` 2。计划书见 [Claude Docs](https://claude.ai/artifact/Sh8PLHohq2xdQ9ZBCxyPmN)。
+当前阶段：M6 武器批次一与第一赛季已完成（报告 `docs/reports/m6.md`），等待决定是否开始 M7 发布候选。规则书 v2（道具箱和七种武器）、内核 `KERNEL_VERSION` 3、协议 v2、观测 v2。计划书见 [Claude Docs](https://claude.ai/artifact/Sh8PLHohq2xdQ9ZBCxyPmN)。
 
 | 路径 | 内容 |
 | --- | --- |
@@ -102,6 +102,16 @@ cargo run --release -p arena-league -- run seasons/smoke.json --out runs/smoke
 cargo run --release -p arena-league -- verify runs/smoke
 ```
 
+第一赛季（M6，规则见决策 0008）：`seasons/s1.json`，带武器的 1v1 和四人混战，六个确定计量的参赛者。同一份配置跑两次，用下面的脚本核对结果完全相同（墙钟耗时除外）：
+
+```bash
+cargo run --release -p arena-league -- run seasons/s1.json --out runs/s1
+```
+
+```bash
+node scripts/compare-seasons.mjs runs/s1 runs/s1-again
+```
+
 M4 的验收赛季：`seasons/m4.json`（五个基线 bot）和 `seasons/m4-stress.json`（四个每次决策花掉约 0.9 ms 的压力 bot，先用 `sh sdk/cpp/build.sh sdk/cpp/bots/busy.cpp sdk/cpp/build/busy.wasm` 构建 C++ 那个）。
 
 算力计量的换算系数用真实对局测。先录一个赛季里 JavaScript bot 收到的全部消息（`RICO_RECORD` 指向一个空目录；赛季里只放一个 JavaScript bot），再把录下的局重放给 bot：
@@ -190,7 +200,9 @@ PPO 自博弈训练，产出在 `--run` 目录（`log.jsonl`、`best.pt`、`late
 cd python && python -m rico_arena.train.ppo --run ~/rico-runs/duel --minutes 45 --epochs 3 --minibatches 8 --lr 6e-4
 ```
 
-对内置基础 bot 评测：种子成对、交换座位，分对称和随机地图、采样和取最大概率四种口径：
+带道具箱和武器训练加 `--weapons`（M6 的强基线策略 `models/duel-m6.policy` 就是这样训出来的，见 M6 报告）。
+
+对内置基础 bot 评测：种子成对、交换座位，分对称和随机地图、采样和取最大概率四种口径（带武器的加 `--weapons`）：
 
 ```bash
 cd python && python -m rico_arena.train.evaluate ~/rico-runs/duel/best.pt --rounds 10000

@@ -1,0 +1,17 @@
+{
+  "name": "s1",
+  "seed": 20261110,
+  "budget_us": { "decide": 1000, "start": 100000 },
+  "fuel_per_us": 20000,
+  "gas_per_us": 1800,
+  "bots": [
+    { "id": "builtin", "runtime": "builtin", "version": "2" },
+    { "id": "rust-basic", "runtime": "wasm", "path": "../sdk/rust/target/wasm32-unknown-unknown/release/basic_bot.wasm" },
+    { "id": "cpp-basic", "runtime": "wasm", "path": "../sdk/cpp/build/basic.wasm" },
+    { "id": "ts-basic", "runtime": "js", "path": "../sdk/ts/bots/basic.ts" },
+    { "id": "duel-m6", "runtime": "policy", "path": "../models/duel-m6.policy" },
+    { "id": "duel-m3", "runtime": "policy", "path": "../models/duel-m3.policy" }
+  ],
+  "duel": { "games": 4500, "symmetric": true, "weapons": true },
+  "ffa": { "games": 1500, "symmetric": false, "weapons": true }
+}

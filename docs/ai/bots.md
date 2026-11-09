@@ -1,6 +1,6 @@
 # 编写和运行 bot
 
-脚本 bot 可以用 Rust、C++、TypeScript/JavaScript、Python 编写，在联赛里和内置 bot、强化学习策略同台对战。协议版本 `API_VERSION` 1，协议定义只有一份：`schemas/protocol-v1.json`，各语言的读写代码和常量由 `node scripts/gen-protocol.mjs` 生成，CI 检查生成文件是否过期。
+脚本 bot 可以用 Rust、C++、TypeScript/JavaScript、Python 编写，在联赛里和内置 bot、强化学习策略同台对战。协议版本 `API_VERSION` 2（加入道具箱和武器，规则书 v2），协议定义只有一份：`schemas/protocol-v2.json`，各语言的读写代码和常量由 `node scripts/gen-protocol.mjs` 生成，CI 检查生成文件是否过期。
 
 ## 一局怎么进行
 
@@ -8,8 +8,8 @@
 
 | 消息 | 内容 |
 | --- | --- |
-| `Start` | `api_version`、`kernel_version`、`rules_hash`、`seed`、`mode`、`players`、`seat`、`side`、`cols`、`rows`、`active[16]`、`hwall[17]`、`vwall[16]`、`decide_budget_us`、`start_budget_us` |
-| `State` | `tick`、`play_ticks`、`overtime_ticks`、`timer`、`phase`、`players`、`bullet_count`、`skipped`、`tanks[4]`（位置、朝向、存活、阵营、得分、重生倒计时）、`bullets[20]`（位置、速度、剩余寿命、发射者、是否解除出膛保护） |
+| `Start` | `api_version`、`kernel_version`、`rules_hash`、`seed`、`mode`、`players`、`seat`、`side`、`cols`、`rows`、`active[16]`、`hwall[17]`、`vwall[16]`、`decide_budget_us`、`start_budget_us`、`weapons`（本局开启道具箱） |
+| `State` | `tick`、`play_ticks`、`overtime_ticks`、`timer`、`phase`、`players`、`skipped`、`crate_count`、`bullet_count`、`mine_count`、`tanks[4]`（位置、朝向、存活、阵营、得分、重生倒计时；存放的武器 `held[3]` 和剩余次数 `ammo[3]`、护盾剩余、激光定住、散弹冷却、加特林计时）、`bullets[384]`（位置、速度、剩余寿命、发射者、是否解除出膛保护、种类 `kind`、导弹朝向）、`crates[4]`（格子和武器种类）、`mines[48]`（只有可见的地雷：位置、主人、是否已被踩中） |
 | `Action` | `move`、`turn`：-1024 到 1024 的整数；`fire`；`special`（武器预留，现在不起作用） |
 
 长度单位是内核单位，1 格 = `CELL` = 1048576；角度一圈 65536，0 指向 +x，正方向转向 +y；速度是每 tick 的位移。观测只含真人在屏幕上能看到的信息（R-AI-003）。开火请求只在决策的第一个 tick 生效。
@@ -30,7 +30,7 @@
 | TypeScript / JavaScript | Node 工作进程 | `sdk/ts/src/bot.d.ts`（类型）；运行时提供全局 `rico`（常量）和 `log` | `sdk/ts/bots/basic.ts` | 不用构建，联赛直接加载 `.ts` 或 `.js` |
 | Python | 子进程 | `sdk/python/rico_bot`：`act()`、消息类型、常量 | `sdk/python/bots/basic.py` | 不用构建 |
 
-各语言的基线 bot 是同一套策略（基线 v1）：躲直线来袭的子弹；能直线看到最近的敌人（按路径距离）就瞄准、开火（自己在场的子弹不超过 2 发）、保持中等距离；看不到就沿最短路径追；没有进展就短暂后退。
+各语言的基线 bot 是同一套策略（基线 v1，没有为武器改写：路过道具箱会顺手拾取，开火键交给存放的武器）：躲直线来袭的子弹；能直线看到最近的敌人（按路径距离）就瞄准、开火（自己在场的子弹不超过 2 发）、保持中等距离；看不到就沿最短路径追；没有进展就短暂后退。
 
 实现上有两处不同，所以 Rust 版的表现和另外三种不一样（M4 基线赛季：Rust 版自杀率 3.9%，另外三种 13%～14%；平局也少得多）：
 
@@ -88,10 +88,10 @@ cargo build --release -p arena-league
 | --- | --- | --- |
 | `name`、`seed` | 赛季名和种子 | 必填 |
 | `bots` | 参赛 bot：`id`、`runtime`（`builtin`、`policy`、`wasm`、`js`、`python`）、`path`（相对赛季文件）、`version` | 必填 |
-| `duel` | `games`：1v1 局数，成对种子加换座排满所有配对；`symmetric`：只用中心对称地图 | 无 |
-| `ffa` | `games`：4 人混战局数，轮换组合和座位 | 无 |
+| `duel` | `games`：1v1 局数，成对种子加换座排满所有配对；`symmetric`：只用中心对称地图；`weapons`：开启道具箱和武器 | 无 |
+| `ffa` | `weapons`：开启道具箱和武器；`games`：4 人混战局数，轮换组合和座位 | 无 |
 | `budget_us` | `decide`、`start`：标称预算，微秒 | 1000、100000 |
-| `fuel_per_us`、`gas_per_us` | 预算换算 | 24000、1500 |
+| `fuel_per_us`、`gas_per_us` | 预算换算；第一赛季起官方值为 20000、1800（决策 0008） | 24000、1500 |
 | `threads` | 并行线程数，0 为全部核 | 0 |
 | `node`、`js_worker` | Node 可执行文件、JavaScript 工作进程 | `node`、`runtime/js/worker.mjs` |
 | `python`、`python_sdk`、`python_decide_ms` | Python 命令、SDK 目录、单次决策的墙钟上限 | Windows `py -3`，其他 `python3`；`sdk/python`；50 |
