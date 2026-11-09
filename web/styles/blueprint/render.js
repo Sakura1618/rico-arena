@@ -1,13 +1,13 @@
 // Style A, "蓝图": the arena as a drafting sheet. White technical linework on prussian-blue
 // paper, tanks as schematics in coloured pencil, bullet paths left as dashed construction
 // lines, hits annotated like a drawing revision.
-(async () => {
+RicoArena.skin('blueprint', '蓝图', (root, host) => {
   'use strict';
-  const $ = (id) => document.getElementById(id);
+  const $ = (id) => root.getElementById(id);
   const canvas = $('view');
   const ctx = canvas.getContext('2d');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const css = getComputedStyle(document.documentElement);
+  const css = getComputedStyle(host);
   const tok = (n) => css.getPropertyValue(`--${n}`).trim();
   const PAPER = tok('paper'), PAPER_DEEP = tok('paper-deep'), INK = tok('ink');
   const PENCIL = [tok('pencil-1'), tok('pencil-2'), tok('pencil-3'), tok('pencil-4')];
@@ -219,8 +219,11 @@
         : m.by === m.seat ? `${GLYPH[m.seat]} 被自己的反弹击毁 · ${m.time.toFixed(1)} s` : `${GLYPH[m.seat]} 击毁 · ${m.time.toFixed(1)} s`;
       ctx.font = `600 ${Math.round(11 * dpr)}px ${LABEL}`;
       ctx.textBaseline = 'middle';
-      const x = ox + (lx + px(10)) * S, y = oy + ly * S;
       const tw = ctx.measureText(text).width;
+      // near the right edge the tag goes to the left of the mark instead of off the sheet
+      let x = ox + (lx + px(10)) * S;
+      if (x + tw + 6 * dpr > W) x = Math.max(4 * dpr, ox + (m.x - P.halfLength * 1.6) * S - tw - 10 * dpr);
+      const y = oy + ly * S;
       ctx.fillStyle = 'rgba(12,42,74,0.85)';
       ctx.fillRect(x - 3 * dpr, y - 8 * dpr, tw + 6 * dpr, 16 * dpr);
       ctx.fillStyle = INK;
@@ -404,6 +407,5 @@
     hud(view, now);
   }
 
-  if (RicoArena.touchOnly()) $('touch').hidden = false;
-  await RicoArena.play({ style: 'blueprint', frame, event });
-})();
+  return { frame, event };
+});

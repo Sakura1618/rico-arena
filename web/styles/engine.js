@@ -314,50 +314,108 @@ const RicoArena = (() => {
     const first = who === 'watch' ? [] : who === 'duo' ? ['p1', 'p2'] : ['p1'];
     return Array.from({ length: n }, (_, i) => first[i] || 'bot');
   }
-  /** Wires the standard controls when present: select#mode (duel | ffa), select#who
-   * (solo | duo | watch), button#restart, button#pause. Remembers the choice per viewer
-   * and starts touch-only devices in watch mode. Returns the started game. */
-  async function play(opts) {
-    const $ = (id) => document.getElementById(id);
-    const key = `rico-style:${opts.style || 'page'}`;
-    let saved = {};
-    try { saved = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch { saved = {}; }
-    const modeEl = $('mode'), whoEl = $('who');
+  // ---- skins: switchable visual themes over one game -------------------------------------
+  // A skin is one visual direction (G3 kept all three, with a switch). Its markup and <style>
+  // sit in <template id="skin-NAME">, cloned into a shadow root so its CSS and ids stay its
+  // own; its script registers skin(NAME, label, factory), and factory(root, host) returns
+  // { frame(view), event(e) }. shell() mounts every skin, runs ONE game for all of them,
+  // shows one at a time (the others get no frames) and wires each skin's controls when
+  // present: select#mode, select#who, select#skin, button#restart, button#pause, #touch.
+  // The skin is chosen by the URL hash (#blueprint), then the viewer's last choice, then
+  // opts.default; T cycles through skins and P pauses.
+  const skins = new Map();
+  function skin(name, label, factory) { skins.set(name, { name, label, factory }); }
+
+  async function shell(opts = {}) {
+    const mount = opts.mount || document.body;
+    const names = [...skins.keys()];
+    const store = {
+      get() { try { return JSON.parse(localStorage.getItem('rico-arena') || '{}') || {}; } catch { return {}; } },
+      set(v) { try { localStorage.setItem('rico-arena', JSON.stringify({ ...store.get(), ...v })); } catch { /* storage unavailable */ } },
+    };
+    const saved = store.get();
+    const fromHash = () => { const h = location.hash.slice(1); return skins.has(h) ? h : null; };
+    let active = fromHash() || (skins.has(saved.skin) ? saved.skin : null) || (skins.has(opts.default) ? opts.default : names[0]);
     let mode = saved.mode in MODES ? saved.mode : 'duel';
     let who = ['solo', 'duo', 'watch'].includes(saved.who) ? saved.who : 'solo';
     if (touchOnly()) who = 'watch';
-    if (modeEl) modeEl.value = mode;
-    if (whoEl) whoEl.value = who;
-    const game = await run({ ...opts, mode, seats: seatsFor(mode, who) });
-    const apply = () => {
-      mode = modeEl ? modeEl.value : mode;
-      who = whoEl ? whoEl.value : who;
-      try { localStorage.setItem(key, JSON.stringify({ mode, who })); } catch { /* storage unavailable */ }
-      game.setMode(mode, seatsFor(mode, who));
-      if (opts.onConfig) opts.onConfig({ mode, who });
-    };
-    for (const el of [modeEl, whoEl]) if (el) el.addEventListener('change', () => { apply(); el.blur(); });
-    const restart = $('restart');
-    if (restart) restart.addEventListener('click', () => { game.restart(); restart.blur(); });
-    const pause = $('pause');
-    if (pause) {
-      const label = pause.textContent;
-      pause.addEventListener('click', () => {
-        const on = game.pause();
-        pause.textContent = on ? (opts.resumeLabel || '继续') : label;
-        pause.setAttribute('aria-pressed', String(on));
-        pause.blur();
+
+    const mounted = new Map();
+    for (const s of skins.values()) {
+      const host = document.createElement('div');
+      host.className = 'rico-skin';
+      host.dataset.skin = s.name;
+      host.hidden = s.name !== active;
+      mount.append(host);
+      const root = host.attachShadow({ mode: 'open' });
+      root.append(document.getElementById(`skin-${s.name}`).content.cloneNode(true));
+      mounted.set(s.name, { ...s, host, root, api: s.factory(root, host) });
+    }
+    const each = (fn) => { for (const m of mounted.values()) fn(m); };
+    const ctl = (m, id) => m.root.getElementById(id);
+
+    let game = null;
+    function syncControls() {
+      each((m) => {
+        const modeEl = ctl(m, 'mode'), whoEl = ctl(m, 'who'), skinEl = ctl(m, 'skin'), pause = ctl(m, 'pause'), touch = ctl(m, 'touch');
+        if (modeEl) modeEl.value = mode;
+        if (whoEl) whoEl.value = who;
+        if (skinEl) skinEl.value = active;
+        if (pause) {
+          pause.dataset.label ??= pause.textContent;
+          const on = !!(game && game.paused);
+          pause.textContent = on ? '继续' : pause.dataset.label;
+          pause.setAttribute('aria-pressed', String(on));
+        }
+        if (touch) touch.hidden = !touchOnly();
       });
     }
-    addEventListener('keydown', (e) => {
-      if (e.code === 'KeyP' && !(e.target instanceof HTMLInputElement)) pause && pause.click();
+    function show(name) {
+      if (!mounted.has(name)) return;
+      const switched = name !== active;
+      active = name;
+      each((m) => { m.host.hidden = m.name !== name; });
+      const m = mounted.get(name);
+      document.title = `RicoArena ${m.label}`;
+      if (location.hash.slice(1) !== name) history.replaceState(null, '', `#${name}`);
+      store.set({ skin: name });
+      // the skin coming in starts its effects from a clean slate, as at a round start
+      if (switched && game) m.api.event({ type: 'roundStart', round: game.match.round, switched: true });
+      syncControls();
+    }
+    const cycle = () => show(names[(names.indexOf(active) + 1) % names.length]);
+
+    each((m) => {
+      const modeEl = ctl(m, 'mode'), whoEl = ctl(m, 'who'), skinEl = ctl(m, 'skin'), restart = ctl(m, 'restart'), pause = ctl(m, 'pause');
+      if (skinEl) {
+        skinEl.replaceChildren(...[...mounted.values()].map((x) => new Option(x.label, x.name)));
+        skinEl.addEventListener('change', () => { show(skinEl.value); skinEl.blur(); });
+      }
+      const apply = () => { store.set({ mode, who }); game.setMode(mode, seatsFor(mode, who)); syncControls(); };
+      if (modeEl) modeEl.addEventListener('change', () => { mode = modeEl.value; apply(); modeEl.blur(); });
+      if (whoEl) whoEl.addEventListener('change', () => { who = whoEl.value; apply(); whoEl.blur(); });
+      if (restart) restart.addEventListener('click', () => { game.restart(); restart.blur(); });
+      if (pause) pause.addEventListener('click', () => { game.pause(); syncControls(); pause.blur(); });
     });
-    if (opts.onConfig) opts.onConfig({ mode, who });
-    return game;
+    addEventListener('keydown', (e) => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !game) return;
+      if (e.code === 'KeyP') { game.pause(); syncControls(); }
+      if (e.code === 'KeyT') cycle();
+    });
+    addEventListener('hashchange', () => { const h = fromHash(); if (h && h !== active) show(h); });
+
+    game = await run({
+      mode,
+      seats: seatsFor(mode, who),
+      frame: (view) => mounted.get(active).api.frame(view),
+      event: (e) => mounted.get(active).api.event(e),
+    });
+    show(active);
+    return { game, show, cycle, get active() { return active; } };
   }
 
   return {
-    run, play, boot, MODES, walls, isActive, tankAt, bulletsAt, angleRad, lerpAngle, scores, touchOnly, seatsFor,
+    run, shell, skin, boot, MODES, walls, isActive, tankAt, bulletsAt, angleRad, lerpAngle, scores, touchOnly, seatsFor,
     get P() { return P; },
     get view() { return lastView; },
   };

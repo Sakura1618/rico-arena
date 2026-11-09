@@ -1,12 +1,10 @@
-<title>RicoArena 蓝图</title>
-<meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@400;600&display=swap">
 <style>
   /* Layout: a drafting sheet. The maze is the drawing; the right column is the sheet's
      title block (score, round, scale) with the controls ruled in below it. */
-  :root {
+  :host {
     --paper: #123c66;
     --paper-deep: #0c2a4a;
     --paper-edge: #0a2240;
@@ -23,9 +21,9 @@
     color-scheme: dark;
   }
   [hidden] { display: none !important; }
-  html, body { height: 100%; }
-  body {
-    margin: 0;
+  :host {
+    display: block;
+    height: 100%;
     background: var(--paper-edge);
     color: var(--ink);
     font: 14px/1.45 var(--label);
@@ -142,6 +140,7 @@
   .seat .who { font: 400 12px/1 var(--label); color: var(--ink-soft); }
   .score { text-align: right; font-size: 18px; }
   .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .controls .wide { grid-column: 1 / -1; }
   .controls label { display: grid; gap: 4px; font: 400 11px/1.2 var(--label); color: var(--ink-soft); letter-spacing: 0.12em; }
   select, button {
     appearance: none;
@@ -160,6 +159,7 @@
   .keys kbd { font: 600 11px/1 var(--mono); border: 1px solid var(--ink-soft); padding: 2px 4px; color: var(--ink); }
   .note { font: 400 12px/1.5 var(--label); color: var(--pencil-2); }
   @media (max-width: 760px) {
+    :host { height: auto; min-height: 100%; }
     .app { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; }
     .stage { aspect-ratio: 4 / 3; max-width: 100%; }
     aside { overflow: visible; }
@@ -168,8 +168,8 @@
 <div class="app">
   <header>
     <h1>RicoArena</h1>
-    <span class="sub">视觉方案 A · 蓝图</span>
-    <span class="sheet-no" id="sheet">图号 RA-G3-A</span>
+    <span class="sub">蓝图主题</span>
+    <span class="sheet-no" id="sheet">图号 RA-01</span>
   </header>
   <main class="stage" id="stage">
     <canvas id="view" aria-label="对战场地"></canvas>
@@ -191,14 +191,16 @@
       <label for="who">谁来打
         <select id="who"><option value="solo">你 vs 电脑</option><option value="duo">双人同屏</option><option value="watch">观战</option></select>
       </label>
+      <label for="skin" class="wide">主题（T 键切换）
+        <select id="skin"></select>
+      </label>
       <button id="restart" type="button">重新开始</button>
       <button id="pause" type="button" aria-pressed="false">暂停</button>
     </div>
     <div class="keys">
       玩家 1：<kbd>W</kbd><kbd>S</kbd> 前后，<kbd>A</kbd><kbd>D</kbd> 转向，<kbd>空格</kbd> 开火<br>
-      玩家 2：方向键移动，<kbd>回车</kbd> 开火 · <kbd>P</kbd> 暂停
+      玩家 2：方向键移动，<kbd>回车</kbd> 开火 · <kbd>P</kbd> 暂停 · <kbd>T</kbd> 换主题
     </div>
     <p class="note" id="touch" hidden>手机上先观战；亲自上场需要键盘。</p>
   </aside>
 </div>
-<!--APP-->

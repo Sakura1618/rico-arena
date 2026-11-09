@@ -116,9 +116,9 @@ cargo run --release -p arena-botrt --example wasm_rate -- runs/js-record sdk/rus
 
 `bench.mjs` 给出插桩前后每次决策的耗时、插桩开销和每微秒 gas，`wasm_rate` 给出每微秒 fuel。`node runtime/js/calibrate.mjs` 是合成负载，比真实 bot 高好几倍，只作参考。
 
-## G3 视觉样式
+## 主题（G3）
 
-三套可交互的视觉方案（`web/styles/blueprint`、`neon`、`diorama`）共用 `web/styles/engine.js`，它负责运行内核、读取输入、推进回合。构建后在本地预览：
+三套主题（`web/styles/blueprint`、`neon`、`diorama`）共用 `web/styles/engine.js`：它运行内核、读取输入、推进回合，每套主题只负责绘制，页面上随时可切换（“主题”下拉框或 T 键）。构建出三个页面 `web/styles/dist/arena-<主题>.html`，区别只在默认主题；本地预览：
 
 ```bash
 node scripts/build-style-pages.mjs

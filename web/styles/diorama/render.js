@@ -1,13 +1,13 @@
 // Style C, "沙盘": a toy board on a workshop table in daylight. Felt mat, raised wooden
 // blocks lit from the top left, enamel toy tanks with numbered stickers, steel ball
 // bearings for bullets; a hit pops into paper confetti and the toy tips over.
-(async () => {
+RicoArena.skin('diorama', '沙盘', (root, host) => {
   'use strict';
-  const $ = (id) => document.getElementById(id);
+  const $ = (id) => root.getElementById(id);
   const canvas = $('view');
   const ctx = canvas.getContext('2d');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const css = getComputedStyle(document.documentElement);
+  const css = getComputedStyle(host);
   const tok = (n) => css.getPropertyValue(`--${n}`).trim();
   const ENAMEL = [tok('enamel-1'), tok('enamel-2'), tok('enamel-3'), tok('enamel-4')];
   const FELT = tok('felt');
@@ -309,6 +309,5 @@
     }
   }
 
-  if (RicoArena.touchOnly()) $('touch').hidden = false;
-  await RicoArena.play({ style: 'diorama', frame, event });
-})();
+  return { frame, event };
+});

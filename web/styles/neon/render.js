@@ -1,13 +1,13 @@
 // Style B, "霓虹": an arcade cabinet at night. Walls are neon tubes, tanks glowing vector
 // outlines, bullets bright points with light trails; hits burst into sparks and leave a
 // scorch glow for the rest of the round.
-(async () => {
+RicoArena.skin('neon', '霓虹', (root, host) => {
   'use strict';
-  const $ = (id) => document.getElementById(id);
+  const $ = (id) => root.getElementById(id);
   const canvas = $('view');
   const ctx = canvas.getContext('2d');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const css = getComputedStyle(document.documentElement);
+  const css = getComputedStyle(host);
   const tok = (n) => css.getPropertyValue(`--${n}`).trim();
   const SEAT = [tok('p1'), tok('p2'), tok('p3'), tok('p4')];
   const TUBE = tok('tube'), GLOW = tok('tube-glow');
@@ -331,6 +331,5 @@
     }
   }
 
-  if (RicoArena.touchOnly()) $('touch').hidden = false;
-  await RicoArena.play({ style: 'neon', frame, event });
-})();
+  return { frame, event };
+});
