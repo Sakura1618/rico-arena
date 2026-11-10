@@ -34,6 +34,21 @@ function check(name, ok, detail) {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail !== undefined ? ` — ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`);
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// page.waitForFunction evaluates its predicate with eval inside the page, which the server's
+// Content-Security-Policy forbids (no 'unsafe-eval'); page.evaluate is not subject to it. So
+// the checks poll with evaluate and the app is tested under its real policy.
+async function waitFor(p, fn, arg, { timeout = 30000 } = {}) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    const v = await p.evaluate(fn, arg).catch((e) => {
+      if (/context was destroyed|navigation/i.test(e.message)) return undefined;
+      throw e;
+    });
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`timed out after ${timeout} ms: ${String(fn).slice(0, 160)}`);
+    await sleep(50);
+  }
+}
 const getJson = async (path) => {
   const r = await fetch(`${BASE}${path}`);
   if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
@@ -87,11 +102,11 @@ async function page() {
 
 const play = await page();
 await play.goto(`${BASE}/#play`);
-await play.waitForFunction(() => window.__game, null, { timeout: 30000 });
+await waitFor(play, () => window.__game, null, { timeout: 30000 });
 await play.selectOption('#mode', 'duel');
 await play.selectOption('select[data-seat="0"]', 'p1');
 await play.selectOption('select[data-seat="1"]', 'builtin');
-await play.waitForFunction(() => window.__game.lastView && window.__game.lastView.cur.phase === 1 && window.__game.lastView.cur.players === 2, null, { timeout: 15000 });
+await waitFor(play, () => window.__game.lastView && window.__game.lastView.cur.phase === 1 && window.__game.lastView.cur.players === 2, null, { timeout: 15000 });
 check('web app loads and a 1v1 round starts (keyboard vs built-in bot)', true);
 // the keyboard goes to the page, not to a focused menu (letters would pick menu options)
 await play.evaluate(() => document.activeElement && document.activeElement.blur());
@@ -128,11 +143,11 @@ await play.close();
 if (saved) {
   const rp = await page();
   await rp.goto(`${BASE}/#replay`);
-  await rp.waitForFunction(() => window.__replay, null, { timeout: 15000 });
+  await waitFor(rp, () => window.__replay, null, { timeout: 15000 });
   const item = rp.locator('.item', { has: rp.locator(`span[title="${saved.name}"]`) });
   await item.waitFor({ timeout: 15000 });
   await item.locator('button').click();
-  await rp.waitForFunction(() => window.__replay.player && window.__replay.player.meta, null, { timeout: 15000 });
+  await waitFor(rp, () => window.__replay.player && window.__replay.player.meta, null, { timeout: 15000 });
   const meta = await rp.evaluate(() => ({ end: window.__replay.player.meta.end, format: window.__replay.player.meta.format }));
   await rp.click('[data-testid="verify"]');
   await rp.waitForSelector('[data-testid="verdict"]', { timeout: 30000 });
@@ -154,8 +169,7 @@ if (saved) {
   await lp.fill('#ffa-games', '4');
   const ts = Date.now();
   await lp.click('#create-season');
-  const done = await lp
-    .waitForFunction(
+  const done = await waitFor(lp, 
       (n) => {
         const d = document.querySelector('[data-testid="season-detail"]');
         return d && d.textContent.includes(n) && d.querySelectorAll('[data-testid="ladder"] tbody tr').length === 4 && document.querySelectorAll('[data-testid="games"] tbody tr').length > 0;
@@ -170,7 +184,7 @@ if (saved) {
   await lp.screenshot({ path: join(OUT, 'league.png'), fullPage: true });
   if (done) {
     await lp.click('[data-testid="games"] tbody tr:first-child');
-    await lp.waitForFunction(() => window.__replay && window.__replay.player && window.__replay.player.meta, null, { timeout: 15000 });
+    await waitFor(lp, () => window.__replay && window.__replay.player && window.__replay.player.meta, null, { timeout: 15000 });
     await lp.click('[data-testid="verify"]');
     await lp.waitForSelector('[data-testid="verdict"]', { timeout: 30000 });
     const verdict = await lp.textContent('[data-testid="verdict"]');

@@ -87,7 +87,9 @@ def save(path, policy: Policy, **extra):
 
 
 def load(path, device="cpu") -> Policy:
-    ck = torch.load(path, map_location=device, weights_only=False)
+    # weights_only: tensors and plain data only, so a checkpoint from elsewhere cannot run
+    # code while it loads (M7 security review); every checkpoint this project writes loads so
+    ck = torch.load(path, map_location=device, weights_only=True)
     p = Policy(**ck["config"]).to(device)
     p.load_state_dict(ck["state"])
     p.eval()

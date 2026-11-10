@@ -75,6 +75,19 @@ fn tampering_and_truncation_are_caught() {
 }
 
 #[test]
+fn a_replay_asking_for_too_many_decisions_is_refused_before_allocating() {
+    // runs of 65,535 repeats make the encoding tiny; decoding must not expand it
+    let mut r = record(Config::duel(true), round_seed(5, 1), Some(400));
+    r.decisions = vec![[Input::default(); MAX_TANKS]; arena_replay::MAX_DECISIONS + 1];
+    let bytes = r.encode();
+    assert!(bytes.len() < 1000, "{} bytes", bytes.len());
+    let e = Replay::decode(&bytes).unwrap_err();
+    assert!(e.contains("decisions"), "{e}");
+    r.decisions.truncate(arena_replay::MAX_DECISIONS);
+    assert!(Replay::decode(&r.encode()).is_ok());
+}
+
+#[test]
 fn a_forfeit_stops_the_game_where_it_happened() {
     let r = record(Config::duel(true), round_seed(5, 1), Some(400));
     assert_eq!((r.end_tick, r.outcome, r.forfeit), (400, -2, 0b10));

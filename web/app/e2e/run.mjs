@@ -53,6 +53,21 @@ async function page(theme) {
   return p;
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// page.waitForFunction evaluates its predicate with eval inside the page, which the server's
+// Content-Security-Policy forbids (no 'unsafe-eval'); page.evaluate is not subject to it. So
+// the checks poll with evaluate and the app is tested under its real policy.
+async function waitFor(p, fn, arg, { timeout = 30000 } = {}) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    const v = await p.evaluate(fn, arg).catch((e) => {
+      if (/context was destroyed|navigation/i.test(e.message)) return undefined;
+      throw e;
+    });
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`timed out after ${timeout} ms: ${String(fn).slice(0, 160)}`);
+    await sleep(50);
+  }
+}
 const hasServer = !BASE.endsWith('.html') && (await fetch(`${BASE}/api/info`).then((r) => r.ok).catch(() => false));
 console.log(`base ${BASE}, server ${hasServer ? 'up' : 'absent'}`);
 
@@ -62,10 +77,10 @@ for (const theme of THEMES) {
   if (ONLY.includes('play')) {
     const p = await page(theme);
     await p.goto(at('play'));
-    await p.waitForFunction(() => window.__game, null, { timeout: 15000 });
+    await waitFor(p, () => window.__game, null, { timeout: 15000 });
     await p.selectOption('#mode', 'dm4');
     for (let s = 0; s < 4; s++) await p.selectOption(`select[data-seat="${s}"]`, 'builtin');
-    await p.waitForFunction(() => window.__game.lastView && window.__game.lastView.cur.phase === 1, null, { timeout: 15000 });
+    await waitFor(p, () => window.__game.lastView && window.__game.lastView.cur.phase === 1, null, { timeout: 15000 });
     const theme0 = await p.evaluate(() => document.documentElement.dataset.theme);
     check(`${theme} play: theme applied`, theme0 === theme, theme0);
     await sleep(2000); // steady state: fonts and caches warm
@@ -104,7 +119,7 @@ for (const theme of THEMES) {
     // keyboard control of a human seat
     await p.selectOption('#mode', 'duel');
     await p.selectOption('select[data-seat="0"]', 'p1');
-    await p.waitForFunction(() => window.__game.lastView && window.__game.lastView.cur.phase === 1 && window.__game.lastView.cur.players === 2, null, { timeout: 15000 });
+    await waitFor(p, () => window.__game.lastView && window.__game.lastView.cur.phase === 1 && window.__game.lastView.cur.players === 2, null, { timeout: 15000 });
     const a = await p.evaluate(() => ({ ...window.__game.lastView.cur.tanks[0] }));
     await p.keyboard.down('KeyW');
     await sleep(500);
@@ -147,9 +162,9 @@ for (const theme of THEMES) {
   if (ONLY.includes('replay')) {
     const p = await page(theme);
     await p.goto(at('replay'));
-    await p.waitForFunction(() => window.__replay, null, { timeout: 15000 });
+    await waitFor(p, () => window.__replay, null, { timeout: 15000 });
     await p.click('#sample');
-    await p.waitForFunction(() => window.__replay.player.meta, null, { timeout: 20000 });
+    await waitFor(p, () => window.__replay.player.meta, null, { timeout: 20000 });
     const meta = await p.evaluate(() => window.__replay.player.meta);
     check(`${theme} replay: sample is a long game`, meta.end >= 3600, { end: meta.end, format: meta.format });
     // drag along the real timeline, then random jumps
@@ -244,7 +259,7 @@ for (const theme of hasServer ? THEMES : []) {
     await p.fill('#ffa-games', '10');
     const t0 = Date.now();
     await p.click('#create-season');
-    await p.waitForFunction((n) => {
+    await waitFor(p, (n) => {
       const d = document.querySelector('[data-testid="season-detail"]');
       return d && d.textContent.includes(n) && d.querySelectorAll('[data-testid="ladder"] tbody tr').length === 5 && document.querySelectorAll('[data-testid="games"] tbody tr').length > 0;
     }, name, { timeout: 180000 });
@@ -255,7 +270,7 @@ for (const theme of hasServer ? THEMES : []) {
     await p.screenshot({ path: join(OUT, `${theme}-league.png`), fullPage: true });
     // the server's season files verify like any league season
     await p.click('[data-testid="games"] tbody tr:first-child');
-    await p.waitForFunction(() => window.__replay && window.__replay.player.meta, null, { timeout: 15000 });
+    await waitFor(p, () => window.__replay && window.__replay.player.meta, null, { timeout: 15000 });
     await p.click('[data-testid="verify"]');
     const verdict = await p.textContent('[data-testid="verdict"]');
     check(`${theme} league: a season game opens as a replay and verifies`, verdict.startsWith('通过'), verdict);
@@ -274,10 +289,10 @@ for (const theme of hasServer ? THEMES : []) {
     await p.goto(at('training'));
     await p.waitForSelector('[data-testid="runs"]', { timeout: 15000 });
     await p.click(`[data-testid="runs"] button:has-text("e2e-${theme}")`);
-    await p.waitForFunction(() => document.querySelector('[data-testid="iter"]')?.textContent === '40', null, { timeout: 15000 });
+    await waitFor(p, () => document.querySelector('[data-testid="iter"]')?.textContent === '40', null, { timeout: 15000 });
     const t0 = Date.now();
     af(join(runDir, 'log.jsonl'), [41, 42, 43].map(rec).join('\n') + '\n');
-    await p.waitForFunction(() => document.querySelector('[data-testid="iter"]')?.textContent === '43', null, { timeout: 10000 }).catch(() => {});
+    await waitFor(p, () => document.querySelector('[data-testid="iter"]')?.textContent === '43', null, { timeout: 10000 }).catch(() => {});
     const iter = await p.textContent('[data-testid="iter"]');
     check(`${theme} training: new log lines show up live`, iter === '43', { iter, seconds: (Date.now() - t0) / 1000 });
     await sleep(500);
@@ -291,12 +306,12 @@ for (const theme of hasServer ? THEMES : []) {
   if (ONLY.includes('play')) {
     const p = await page(theme);
     await p.goto(at('play'));
-    await p.waitForFunction(() => window.__game, null, { timeout: 15000 });
+    await waitFor(p, () => window.__game, null, { timeout: 15000 });
     await p.waitForSelector('select[data-seat="0"] option[value="server:py-basic"]', { state: 'attached', timeout: 15000 });
     await p.selectOption('#mode', 'duel');
     await p.selectOption('select[data-seat="0"]', 'server:rust-basic');
     await p.selectOption('select[data-seat="1"]', 'server:py-basic');
-    await p.waitForFunction(() => window.__game.lastView && window.__game.lastView.cur.phase === 1, null, { timeout: 20000 });
+    await waitFor(p, () => window.__game.lastView && window.__game.lastView.cur.phase === 1, null, { timeout: 20000 });
     await sleep(500);
     await p.evaluate(() => { window.__game.waits.length = 0; window.__game.frameTimes.length = 0; });
     // ticks played over four seconds (a new round starts again from tick 0); a round's result

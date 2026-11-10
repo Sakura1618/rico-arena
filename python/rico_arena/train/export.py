@@ -62,7 +62,7 @@ def write_policy(path: str, config: dict, state: dict, meta: dict) -> None:
 
 
 def export(checkpoint_path: str, out: str | None = None) -> str:
-    ck = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+    ck = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
     out = out or os.path.splitext(checkpoint_path)[0] + ".policy"
     write_policy(out, ck["config"], ck["state"], meta_of(ck, checkpoint_path))
     return out

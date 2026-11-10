@@ -410,7 +410,7 @@ function Bots({ bots, onChange }: { bots: BotInfo[]; onChange: () => void }) {
           {file && !runtime && <span className="error small">支持 .wasm、.js、.ts、.py、.policy</span>}
           {error && <span className="error small">{error}</span>}
         </div>
-        <p className="muted small" style={{ margin: 0 }}>写 bot 的方法见 <code>docs/ai/bots.md</code>。上传的 bot 在本地服务里运行，有算力计量；训练策略在页面里运行。</p>
+        <p className="muted small" style={{ margin: 0 }}>写 bot 的方法见 <code>docs/ai/bots.md</code>。上传的 bot 在本地服务里运行，有算力计量；训练策略在页面里运行。WebAssembly 和 JavaScript bot 在沙箱里运行；Python bot 没有沙箱，能读写这台电脑上的文件，只上传你信任的 Python 代码。</p>
         <div className="table-wrap">
           <table className="data" data-testid="bots">
             <thead>

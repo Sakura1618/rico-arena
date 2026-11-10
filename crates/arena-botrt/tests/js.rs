@@ -90,3 +90,31 @@ fn load_errors_are_protocol_faults() {
         matches!(open(&h, &reserved, BUDGET), Err(Fault::Protocol(m)) if m.contains("reserved"))
     );
 }
+
+#[test]
+fn the_worker_runs_under_the_permission_model() {
+    let Some(h) = host(5000) else { return };
+    // bots arrive as source: a bot outside every readable directory still loads
+    let path = bot_file(
+        "outside.js",
+        "function decide(s) { return { move: 512, turn: 0, fire: false }; }",
+    );
+    let world = World::new(Config::duel(false), 3);
+    let mut bot = open(&h, &path, BUDGET).unwrap();
+    bot.start(&start_message(&world, 0, 9, 1000, 100_000))
+        .unwrap();
+    let d = bot
+        .decide(Some(&world), &state_message(&world, false))
+        .unwrap();
+    assert_eq!(d.action.unwrap().r#move, 512);
+    // the process itself can read no file outside its own, nor start one
+    let probe = h.lock().unwrap().probe().unwrap();
+    if arena_botrt::js::permission_flag("node").is_none() {
+        eprintln!("this Node has no permission model: {probe}");
+        return;
+    }
+    assert_eq!(
+        probe,
+        r#"{"permission":true,"readTemp":false,"childProcess":false}"#
+    );
+}

@@ -35,7 +35,10 @@ pub struct CreateBody {
     pub kind: Option<String>,
 }
 
+/// A season's folder. Ids come from `new_id`; one from a URL that could leave
+/// `data/seasons` (`..`, a separator) names no season (M7 security review).
 fn season_dir(app: &App, id: &str) -> PathBuf {
+    let id = crate::api::safe_name(id).unwrap_or_else(|| "-not-a-season-".into());
     app.cfg.data.join("seasons").join(id)
 }
 

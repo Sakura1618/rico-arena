@@ -266,7 +266,7 @@ def train(args) -> dict:
     os.makedirs(args.run, exist_ok=True)
     policy = Policy(hidden=args.hidden, layers=args.layers).to(device)
     if args.init:
-        policy.load_state_dict(torch.load(args.init, map_location=device, weights_only=False)["state"])
+        policy.load_state_dict(torch.load(args.init, map_location=device, weights_only=True)["state"])
     opt = torch.optim.Adam(policy.parameters(), lr=args.lr, eps=1e-5, fused=device.type == "cuda")
     compile_ = args.compile and device.type == "cuda"
     inf = Inference(policy, device, compile_)

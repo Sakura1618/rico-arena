@@ -57,7 +57,7 @@ def main():
     p.add_argument("checkpoint", help="observation v1 checkpoint (.pt)")
     p.add_argument("out", help="observation v2 checkpoint to write (.pt, plus .policy)")
     args = p.parse_args()
-    ck = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
+    ck = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
     state, config = transplant(ck["state"], ck["config"])
     policy = Policy(**config)
     policy.load_state_dict(state)

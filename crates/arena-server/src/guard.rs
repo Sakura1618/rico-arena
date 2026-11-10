@@ -9,8 +9,15 @@
 //! - DNS rebinding makes a hostile name resolve to 127.0.0.1, so its pages count as same
 //!   origin. So the `Host` header must be the server's own address (on a loopback bind:
 //!   `127.0.0.1`, `localhost` or `[::1]` with the port).
+//! - Other machines (a server started with `--bind` on a network address) are not browser
+//!   pages either, and a program there can send any `Host` and no `Origin`. So writes and
+//!   WebSocket upgrades are accepted only from this machine; others may read and follow
+//!   `/api/live` (M7 security review: uploading a Python bot and starting a season would
+//!   otherwise run code here for anyone on the network).
 
-use axum::extract::Request;
+use std::net::SocketAddr;
+
+use axum::extract::{ConnectInfo, Request};
 use axum::http::{header, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -62,6 +69,15 @@ pub async fn check(
     }
     let upgrade = h.get(header::UPGRADE).is_some();
     let writes = !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+    // the peer is known when the server is served with connection info (always, outside
+    // unit tests)
+    let remote = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .is_some_and(|c| !is_loopback(c.0));
+    if remote && (writes || (upgrade && req.uri().path() != "/api/live")) {
+        return deny("only this machine may upload bots, start seasons or run bots");
+    }
     if upgrade || writes {
         if let Some(origin) = h.get(header::ORIGIN) {
             let origin = origin.to_str().unwrap_or("");
@@ -71,6 +87,16 @@ pub async fn check(
         }
     }
     next.run(req).await
+}
+
+/// Loopback, also as an IPv4-mapped IPv6 address (a dual-stack socket).
+fn is_loopback(peer: SocketAddr) -> bool {
+    match peer.ip() {
+        std::net::IpAddr::V4(a) => a.is_loopback(),
+        std::net::IpAddr::V6(a) => {
+            a.is_loopback() || a.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+        }
+    }
 }
 
 #[cfg(test)]
@@ -91,15 +117,48 @@ mod tests {
     }
 
     async fn status(method: &str, path: &str, headers: &[(&str, &str)]) -> StatusCode {
+        status_from(None, method, path, headers).await
+    }
+
+    async fn status_from(
+        peer: Option<&str>,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+    ) -> StatusCode {
         let mut b = HttpRequest::builder().method(method).uri(path);
         for (k, v) in headers {
             b = b.header(*k, *v);
         }
-        app()
-            .oneshot(b.body(Body::empty()).unwrap())
-            .await
-            .unwrap()
-            .status()
+        let mut req = b.body(Body::empty()).unwrap();
+        if let Some(p) = peer {
+            req.extensions_mut()
+                .insert(ConnectInfo::<SocketAddr>(p.parse().unwrap()));
+        }
+        app().oneshot(req).await.unwrap().status()
+    }
+
+    #[tokio::test]
+    async fn other_machines_may_read_but_not_write_or_run_bots() {
+        // a program on the network sends this machine's Host and no Origin
+        let host = ("host", "127.0.0.1:8770");
+        let lan = Some("192.168.1.20:50000");
+        assert_eq!(status_from(lan, "GET", "/r", &[host]).await, StatusCode::OK);
+        assert_eq!(
+            status_from(lan, "POST", "/w", &[host]).await,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            status_from(lan, "GET", "/r", &[host, ("upgrade", "websocket")]).await,
+            StatusCode::FORBIDDEN
+        );
+        // this machine, also through a dual-stack socket
+        for local in ["127.0.0.1:50000", "[::1]:50000", "[::ffff:127.0.0.1]:50000"] {
+            assert_eq!(
+                status_from(Some(local), "POST", "/w", &[host]).await,
+                StatusCode::OK
+            );
+        }
     }
 
     #[tokio::test]

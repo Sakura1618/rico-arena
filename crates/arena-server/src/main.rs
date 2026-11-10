@@ -320,10 +320,19 @@ async fn serve(cfg: Config) -> Result<(), String> {
             app.cfg.app.display()
         );
     }
+    if !addr.ip().is_loopback() {
+        println!(
+            "  listening on {addr}: other machines may watch, but only this machine may upload bots, start seasons or run bots"
+        );
+    }
     if app.cfg.open_browser && !open_in_browser(&url) {
         println!("  open {url} in a browser");
     }
-    axum::serve(listener, router)
-        .await
-        .map_err(|e| e.to_string())
+    // the peer's address is what the guard tells this machine from others by
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .map_err(|e| e.to_string())
 }

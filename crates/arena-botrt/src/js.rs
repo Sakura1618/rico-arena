@@ -9,10 +9,11 @@
 //! built-in sort), the bot whose call was in flight is charged with a crash, the worker is
 //! killed and the host must be respawned.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use arena_core::World;
@@ -25,6 +26,28 @@ const OPEN: u32 = 20;
 const START: u32 = 1;
 const STATE: u32 = 2;
 const CLOSE: u32 = 23;
+const PROBE: u32 = 24;
+
+/// The flag that turns on Node's permission model (`--permission`, stable since Node 22.13
+/// and 23.5; `--experimental-permission` before), probed once per Node executable. None
+/// when this Node has neither.
+pub fn permission_flag(node: &str) -> Option<&'static str> {
+    static FOUND: OnceLock<Mutex<HashMap<String, Option<&'static str>>>> = OnceLock::new();
+    let mut found = FOUND.get_or_init(Default::default).lock().unwrap();
+    *found.entry(node.to_string()).or_insert_with(|| {
+        ["--permission", "--experimental-permission"]
+            .into_iter()
+            .find(|flag| {
+                Command::new(node)
+                    .args([flag, "-e", "0"])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .is_ok_and(|s| s.success())
+            })
+    })
+}
 
 /// How to start workers.
 #[derive(Clone, Debug)]
@@ -54,10 +77,30 @@ pub struct JsHost {
 
 impl JsHost {
     pub fn spawn(config: &JsConfig) -> Result<JsHost, String> {
-        let mut child = Command::new(&config.node)
-            .arg(format!("--max-old-space-size={}", config.heap_mb))
-            .arg("--no-warnings")
-            .arg(&config.worker)
+        let worker = std::path::absolute(&config.worker).map_err(|e| e.to_string())?;
+        let mut cmd = Command::new(&config.node);
+        cmd.arg(format!("--max-old-space-size={}", config.heap_mb))
+            .arg("--no-warnings");
+        // Defence in depth under the V8 context boundary (M7 security review): the worker
+        // process may read only its own files and the TypeScript SDK it imports (bots
+        // arrive as source text with OPEN), and may not write files, start processes or
+        // threads, or load native add-ons. Node's permission model leaves the network open.
+        if let Some(flag) = permission_flag(&config.node) {
+            let dir = worker.parent().ok_or("worker has no directory")?;
+            let root = dir
+                .parent()
+                .and_then(Path::parent)
+                .ok_or("worker is not in <root>/runtime/js")?;
+            cmd.arg(flag)
+                .arg(allow("--allow-fs-read", dir))
+                .arg(allow("--allow-fs-read", &root.join("sdk").join("ts")));
+            if let Some(rec) = std::env::var_os("RICO_RECORD") {
+                let rec = std::path::absolute(PathBuf::from(rec)).map_err(|e| e.to_string())?;
+                cmd.arg(allow("--allow-fs-write", &rec));
+            }
+        }
+        let mut child = cmd
+            .arg(&worker)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -73,6 +116,13 @@ impl JsHost {
             dead: false,
             config: config.clone(),
         })
+    }
+
+    /// What the worker process may do, as it reports it: JSON
+    /// `{"permission": bool, "readTemp": bool, "childProcess": bool}`.
+    pub fn probe(&mut self) -> Result<String, Fault> {
+        let r = self.request(PROBE, 0, &[])?;
+        Ok(r.log)
     }
 
     /// Whether the process died; a dead host must be replaced.
@@ -120,8 +170,16 @@ impl Drop for JsHost {
 /// A handle to a worker; the league keeps one per seat of each thread.
 pub type SharedHost = Arc<Mutex<JsHost>>;
 
+/// `--allow-fs-read=<path>` and the like.
+fn allow(flag: &str, path: &Path) -> String {
+    format!("{flag}={}", path.display())
+}
+
 /// Opens a bot from `path` in a new slot of `host`. Load and syntax errors are faults.
+/// The source travels with the request: the worker cannot read files outside its own.
 pub fn open(host: &SharedHost, path: &Path, budget: Budget) -> Result<JsBot, Fault> {
+    let source = std::fs::read_to_string(path)
+        .map_err(|e| Fault::Crash(format!("{}: {e}", path.display())))?;
     let mut h = host
         .lock()
         .map_err(|_| Fault::Crash("worker lock poisoned".into()))?;
@@ -129,8 +187,9 @@ pub fn open(host: &SharedHost, path: &Path, budget: Budget) -> Result<JsBot, Fau
     h.next_slot += 1;
     let gas_per_ms = h.config.gas_per_us * 1000;
     let json = format!(
-        "{{\"path\":{},\"gasStart\":{},\"gasDecide\":{},\"gasPerMs\":{}}}",
+        "{{\"path\":{},\"source\":{},\"gasStart\":{},\"gasDecide\":{},\"gasPerMs\":{}}}",
         json_string(&path.to_string_lossy()),
+        json_string(&source),
         budget.start,
         budget.decide,
         gas_per_ms

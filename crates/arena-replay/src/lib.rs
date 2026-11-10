@@ -61,6 +61,13 @@ impl Cadence {
 /// Ticks between recorded state hashes.
 pub const HASH_EVERY: u32 = 600;
 
+/// Most decisions a replay may hold: a round is over within a few thousand ticks
+/// (R-ROUND-009, deathmatch with overtime about 7,400), so this is room for an hour at one
+/// decision per tick. Decoding refuses more before allocating: decisions are stored as runs
+/// of up to 65,535 repeats, so a few bytes could otherwise ask for billions of them (M7
+/// security review).
+pub const MAX_DECISIONS: usize = 1 << 18;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Replay {
     pub kernel_version: u32,
@@ -252,6 +259,11 @@ impl Replay {
             seats.push(String::from_utf8_lossy(r.take(len)?).into_owned());
         }
         let count = r.u32()? as usize;
+        if count > MAX_DECISIONS {
+            return Err(format!(
+                "{count} decisions, more than any round has ({MAX_DECISIONS} at most)"
+            ));
+        }
         let n = players as usize;
         let mut decisions = Vec::with_capacity(count.min(1 << 20));
         while decisions.len() < count {

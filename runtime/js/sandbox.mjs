@@ -181,12 +181,14 @@ const PRELUDE_LINES = PRELUDE('@BOT@', 0).split('@BOT@')[0].split('\n').length -
 
 const compiled = new Map(); // path + mode -> vm.Script
 /** The bot at `path` wrapped in the prelude, metered (the league) or not (`metered:
- * false`, only for measuring the meter's overhead). Throws InstrumentError for syntax
- * errors and reserved names. */
-export function compile(path, { metered = true } = {}) {
-  const key = `${metered ? 'm' : 'u'}:${path}`;
+ * false`, only for measuring the meter's overhead). `source`, when given, is the file's
+ * text (the league worker gets it from the host and reads no files); `path` still names
+ * the bot and tells TypeScript from JavaScript. Throws InstrumentError for syntax errors
+ * and reserved names. */
+export function compile(path, { metered = true, source = undefined } = {}) {
+  const key = `${metered ? 'm' : 'u'}:${path}:${source ?? ''}`;
   if (compiled.has(key)) return compiled.get(key);
-  let source = readFileSync(path, 'utf8');
+  if (source === undefined) source = readFileSync(path, 'utf8');
   if (/\.m?ts$/.test(path)) source = stripTypeScriptTypes(source, { mode: 'strip' });
   const lines = source.split('\n').length;
   // Stack traces name the file "bot" and count lines from the bot's first line: the prelude
@@ -207,11 +209,11 @@ export function compile(path, { metered = true } = {}) {
  * `...constructor('return process')()` reaches the host process (M4 review; a test guards
  * it). It is also about 25 times faster per global lookup (85-105 ns against 3.6 ns through
  * Node's interceptors), with the same gas. */
-export function load(path, opts, game, { metered = true } = {}) {
+export function load(path, opts, game, { metered = true, source = undefined } = {}) {
   const seed = bigintParts(BigInt.asUintN(64, game.seed));
   const ctx = vm.createContext(vm.constants.DONT_CONTEXTIFY, { codeGeneration: { strings: false, wasm: false }, microtaskMode: 'afterEvaluate' });
   ctx.__boot = { gasStart: opts.gasStart, gasPerMs: opts.gasPerMs, seedLo: seed.lo, seedHi: seed.hi, sdk: SDK_JSON };
-  return compile(path, { metered }).runInContext(ctx, { timeout: CALL_TIMEOUT_MS });
+  return compile(path, { metered, source }).runInContext(ctx, { timeout: CALL_TIMEOUT_MS });
 }
 
 

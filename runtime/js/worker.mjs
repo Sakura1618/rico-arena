@@ -2,10 +2,13 @@
 // game gets a slot with its own fresh V8 context, so no state survives between games.
 //
 // Host -> worker frames: u32 payload length | u32 kind | u32 slot | payload.
-//   OPEN  (20): JSON {path, gasStart, gasDecide, gasPerMs}  -> RESULT
+//   OPEN  (20): JSON {path, source?, gasStart, gasDecide, gasPerMs} -> RESULT
+//               (the league sends the source: under Node's permission model this
+//               process may read only its own files and the TypeScript SDK)
 //   START  (1): Start message bytes                         -> RESULT
 //   STATE  (2): State message bytes                         -> RESULT (with the action)
 //   CLOSE (23): no payload                                  -> no reply
+//   PROBE (24): no payload  -> RESULT whose log is JSON {permission, readTemp, childProcess}
 // Worker -> host: RESULT (22), payload:
 //   status u8 (0 ok, 1 out of gas, 2 fault) | 3 pad | used gas u64 | action 8 bytes
 //   | error length u32 | log length u32 | error UTF-8 | log UTF-8
@@ -16,11 +19,12 @@
 // the gas spent, `Math.random()` is seeded from the game, time is UTC and the locale en-US
 // (see sandbox.mjs for the full list).
 import { appendFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { compile, InstrumentError, load, plain } from './sandbox.mjs';
 import { readStart, readState } from '../../sdk/ts/src/protocol.ts';
 
-const OPEN = 20, START = 1, STATE = 2, RESULT = 22, CLOSE = 23;
+const OPEN = 20, START = 1, STATE = 2, RESULT = 22, CLOSE = 23, PROBE = 24;
 const OK = 0, FAULT = 2;
 // Set RICO_RECORD to a directory to save every START and STATE frame this worker receives
 // (for bench.mjs, which replays real games to measure the meter's overhead).
@@ -64,9 +68,13 @@ function record(kind, slot, payload) {
 function handle(kind, slot, payload) {
   if (RECORD && (kind === START || kind === STATE)) record(kind, slot, payload);
   try {
+    if (kind === PROBE) {
+      const p = process.permission;
+      return result(OK, 0, null, '', JSON.stringify({ permission: !!p, readTemp: p ? p.has('fs.read', tmpdir()) : true, childProcess: p ? p.has('child') : true }));
+    }
     if (kind === OPEN) {
       const opts = JSON.parse(payload.toString('utf8'));
-      compile(opts.path); // compile errors are reported here, before the game
+      compile(opts.path, { source: opts.source }); // compile errors are reported here, before the game
       slots.set(slot, { opts, entry: null });
       return result(OK, 0);
     }
@@ -75,7 +83,7 @@ function handle(kind, slot, payload) {
     const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
     if (kind === START) {
       const game = readStart(view);
-      s.entry = load(s.opts.path, s.opts, game);
+      s.entry = load(s.opts.path, s.opts, game, { source: s.opts.source });
       const r = call(slot, 'start', game, s.opts.gasStart);
       return result(r[0], r[1], null, '', r[6]);
     }
