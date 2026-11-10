@@ -89,7 +89,7 @@ export function Play() {
   }, [info]);
 
   const choices = useMemo(() => {
-    const server = bots.filter((b) => b.runtime !== 'builtin').map((b) => ({ id: `server:${b.id}`, label: `${b.id}（${b.runtime}）`, group: '本地服务' }));
+    const server = bots.filter((b) => b.runtime !== 'builtin' && b.available !== false).map((b) => ({ id: `server:${b.id}`, label: `${b.id}（${b.runtime}）`, group: '本地服务' }));
     return [...BUILTIN_CHOICES, ...server];
   }, [bots]);
 

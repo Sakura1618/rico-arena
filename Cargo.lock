@@ -43,14 +43,14 @@ checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
 
 [[package]]
 name = "arena-ai"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "arena-core",
 ]
 
 [[package]]
 name = "arena-batch"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "arena-ai",
  "arena-core",
@@ -59,7 +59,7 @@ dependencies = [
 
 [[package]]
 name = "arena-botrt"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "arena-ai",
  "arena-core",
@@ -70,7 +70,7 @@ dependencies = [
 
 [[package]]
 name = "arena-check"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "arena-ai",
  "arena-batch",
@@ -79,11 +79,11 @@ dependencies = [
 
 [[package]]
 name = "arena-core"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 
 [[package]]
 name = "arena-league"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "arena-ai",
  "arena-botrt",
@@ -97,7 +97,7 @@ dependencies = [
 
 [[package]]
 name = "arena-policy"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "arena-ai",
  "arena-core",
@@ -105,14 +105,14 @@ dependencies = [
 
 [[package]]
 name = "arena-proto"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "arena-core",
 ]
 
 [[package]]
 name = "arena-replay"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "arena-ai",
  "arena-core",
@@ -120,7 +120,7 @@ dependencies = [
 
 [[package]]
 name = "arena-server"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "arena-botrt",
  "arena-core",
@@ -140,7 +140,7 @@ dependencies = [
 
 [[package]]
 name = "arena-wasm"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "arena-ai",
  "arena-core",

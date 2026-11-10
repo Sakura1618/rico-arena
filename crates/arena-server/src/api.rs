@@ -177,6 +177,10 @@ struct Info {
     data_dir: String,
     #[serde(rename = "runsRoots")]
     runs_roots: Vec<String>,
+    /// Which bot runtimes this machine has (decision 0009).
+    runtimes: crate::runtimes::Runtimes,
+    /// The package manifest when running from an installed package, else null.
+    package: Option<serde_json::Value>,
 }
 
 async fn info(State(app): State<Shared>) -> Json<Info> {
@@ -193,6 +197,8 @@ async fn info(State(app): State<Shared>) -> Json<Info> {
             .iter()
             .map(|p| p.display().to_string())
             .collect(),
+        runtimes: app.cfg.runtimes.clone(),
+        package: app.cfg.package.clone(),
     })
 }
 

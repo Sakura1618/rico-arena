@@ -151,6 +151,8 @@ function NewSeason({ bots, onCreated }: { bots: BotInfo[]; onCreated: (s: Season
                   <input
                     type="checkbox"
                     data-bot={b.id}
+                    disabled={b.available === false}
+                    title={b.reason}
                     checked={chosen.has(b.id)}
                     onChange={(e) => {
                       const s = new Set(chosen);
@@ -161,7 +163,7 @@ function NewSeason({ bots, onCreated }: { bots: BotInfo[]; onCreated: (s: Season
                   />
                   <span className="mono small" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{b.id}</span>
                 </span>
-                <span className="muted small">{RUNTIME_LABEL[b.runtime] ?? b.runtime} · {SOURCE_LABEL[b.source] ?? b.source}</span>
+                <span className="muted small" title={b.reason}>{RUNTIME_LABEL[b.runtime] ?? b.runtime} · {b.available === false ? '本机不可用' : SOURCE_LABEL[b.source] ?? b.source}</span>
               </label>
             ))}
           </div>
@@ -430,7 +432,7 @@ function Bots({ bots, onChange }: { bots: BotInfo[]; onChange: () => void }) {
                   <td>{SOURCE_LABEL[b.source] ?? b.source}</td>
                   <td className="mono small">{b.version}</td>
                   <td className="r num">{b.size ? `${(b.size / 1024).toFixed(0)} KB` : '—'}</td>
-                  <td className="small muted">{b.note}</td>
+                  <td className="small muted">{b.note}{b.available === false && <div className="error">{b.reason}</div>}</td>
                   <td>{b.source === 'upload' && <button className="ghost" onClick={() => api.deleteBot(b.id).then(onChange)}>删除</button>}</td>
                 </tr>
               ))}

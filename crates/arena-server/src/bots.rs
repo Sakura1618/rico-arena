@@ -29,6 +29,12 @@ pub struct BotInfo {
     pub size: u64,
     pub added: String,
     pub note: String,
+    /// Whether this machine can run the bot (JavaScript needs Node.js, Python needs
+    /// Python 3; decision 0009).
+    pub available: bool,
+    /// Why not, when `available` is false.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub reason: String,
 }
 
 impl BotInfo {
@@ -82,6 +88,8 @@ fn found(app: &App, id: &str, runtime: &str, source: &str, path: &Path, note: &s
         size,
         added: String::new(),
         note: note.into(),
+        available: true,
+        reason: String::new(),
     }
 }
 
@@ -98,36 +106,41 @@ pub fn all(app: &App) -> Vec<BotInfo> {
         size: 0,
         added: String::new(),
         note: "内置脚本 bot（arena-ai BasicBot）".into(),
+        available: true,
+        reason: String::new(),
     }];
+    // (id, runtime, places: in an installed package, then in the repository, note)
     let sdk = [
         (
             "rust-basic",
             "wasm",
-            "sdk/rust/target/wasm32-unknown-unknown/release/basic_bot.wasm",
+            &[
+                "bots/rust-basic.wasm",
+                "sdk/rust/target/wasm32-unknown-unknown/release/basic_bot.wasm",
+            ][..],
             "Rust 基线 bot",
         ),
         (
             "cpp-basic",
             "wasm",
-            "sdk/cpp/build/basic.wasm",
+            &["bots/cpp-basic.wasm", "sdk/cpp/build/basic.wasm"][..],
             "C++ 基线 bot",
         ),
         (
             "ts-basic",
             "js",
-            "sdk/ts/bots/basic.ts",
+            &["sdk/ts/bots/basic.ts"][..],
             "TypeScript 基线 bot",
         ),
         (
             "py-basic",
             "python",
-            "sdk/python/bots/basic.py",
+            &["sdk/python/bots/basic.py"][..],
             "Python 基线 bot",
         ),
     ];
-    for (id, rt, rel, note) in sdk {
-        let p = root.join(rel);
-        if p.exists() {
+    for (id, rt, places, note) in sdk {
+        if let Some(p) = places.iter().map(|rel| root.join(rel)).find(|p| p.exists()) {
             out.push(found(app, id, rt, "sdk", &p, note));
         }
     }
@@ -176,7 +189,15 @@ pub fn all(app: &App) -> Vec<BotInfo> {
             size: r.size,
             added: r.added,
             note: r.note,
+            available: true,
+            reason: String::new(),
         }));
+    }
+    for b in &mut out {
+        if let Err(reason) = app.cfg.runtimes.check(&b.runtime) {
+            b.available = false;
+            b.reason = reason;
+        }
     }
     out
 }

@@ -113,6 +113,14 @@ async fn session(mut socket: WebSocket, app: Shared) {
             .await;
         return;
     }
+    if !info.available {
+        let _ = socket
+            .send(say(
+                json!({ "error": format!("{id} 不可用：{}", info.reason) }),
+            ))
+            .await;
+        return;
+    }
     let root: PathBuf = app.cfg.root.clone();
     let (req_tx, req_rx) = mpsc::channel::<Req>();
     let (rep_tx, mut rep_rx) = tmpsc::unbounded_channel::<Reply>();

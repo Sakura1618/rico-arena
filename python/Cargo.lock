@@ -4,14 +4,14 @@ version = 4
 
 [[package]]
 name = "arena-ai"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "arena-core",
 ]
 
 [[package]]
 name = "arena-batch"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "arena-ai",
  "arena-core",
@@ -20,7 +20,7 @@ dependencies = [
 
 [[package]]
 name = "arena-core"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 
 [[package]]
 name = "arena-py"

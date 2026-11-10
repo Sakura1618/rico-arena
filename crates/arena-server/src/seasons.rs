@@ -66,6 +66,9 @@ fn config(app: &App, body: &CreateBody) -> Result<SeasonConfig, String> {
             .iter()
             .find(|b| &b.id == id)
             .ok_or_else(|| format!("没有这个 bot：{id}"))?;
+        if !b.available {
+            return Err(format!("{id} 不可用：{}", b.reason));
+        }
         entries.push(b.entry());
     }
     let root = &app.cfg.root;

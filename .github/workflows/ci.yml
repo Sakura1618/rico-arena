@@ -170,3 +170,45 @@ jobs:
       - name: Server log
         if: always()
         run: cat "$RUNNER_TEMP/server.log" || true
+
+  # M7 acceptance (decision 0009): build the installed package, start it in a clean
+  # environment (Linux: a bare debian:12-slim container; Windows: a PATH with only the
+  # system directories) and play one whole game through the browser.
+  release:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            clean: --docker debian:12-slim
+          - os: windows-latest
+            clean: ""
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install pinned toolchain
+        shell: bash
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Install clang and lld (C++ bots to wasm32)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q clang lld
+      - name: Build the installed package (every bundled bot required)
+        shell: bash
+        run: node scripts/package.mjs --require-all
+      - name: Clean environment, one command, one whole game through the browser
+        shell: bash
+        run: node scripts/release-check.mjs --archive "$(ls dist/rico-arena-*.zip dist/rico-arena-*.tar.gz 2>/dev/null | head -1)" ${{ matrix.clean }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rico-arena-${{ runner.os }}
+          path: |
+            dist/rico-arena-*.zip
+            dist/rico-arena-*.tar.gz
+            dist/*.sha256
+            web/app/e2e/out-release/
+          retention-days: 3
+          if-no-files-found: ignore

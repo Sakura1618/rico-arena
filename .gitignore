@@ -22,3 +22,4 @@ web/app/src/generated/
 web/app/e2e/out/
 # local server data (arena-server --data), only at the repository root
 /data/
+web/app/e2e/out-release/

@@ -2,7 +2,7 @@
 
 规则确定、可复现的坦克 AI 竞技平台：强化学习与脚本 bot 同台对战，内核用 Rust 编写，同一份代码运行在训练、联赛和浏览器里。
 
-当前阶段：M6 武器批次一与第一赛季已完成（报告 `docs/reports/m6.md`），等待决定是否开始 M7 发布候选。规则书 v2（道具箱和七种武器）、内核 `KERNEL_VERSION` 4、协议 v2、观测 v2。计划书见 [Claude Docs](https://claude.ai/artifact/Sh8PLHohq2xdQ9ZBCxyPmN)。
+当前阶段：M7 发布候选（版本 0.1.0-rc.1，安装包见下文“安装包”一节）。规则书 v2（道具箱和七种武器）、内核 `KERNEL_VERSION` 4、协议 v2、观测 v2。计划书见 [Claude Docs](https://claude.ai/artifact/Sh8PLHohq2xdQ9ZBCxyPmN)。
 
 | 路径 | 内容 |
 | --- | --- |
@@ -169,6 +169,22 @@ cd python && python -m rico_arena.train.export ../models/duel-m3.pt
 ```
 
 本地服务只接受本机地址的请求，写操作和 WebSocket 只接受它自己页面发起的（见 `crates/arena-server/src/guard.rs`）：上传的 Python bot 不在沙箱里运行。
+
+## 安装包（M7）
+
+免安装压缩包（决策 0009）：解压后双击 `rico-arena`（Windows 上是 `rico-arena.exe`），服务启动并打开浏览器，不需要装任何其他软件。JavaScript 和 Python bot 分别要本机有 Node.js 22.18 以上、Python 3.8 以上，缺了只是对应的 bot 不可用。在本机构建当前平台的包（输出到 `dist/`，含第三方许可证全文，遇到 GPL 类依赖会失败）：
+
+```bash
+node scripts/package.mjs
+```
+
+验收：解压安装包，在干净环境里启动（Windows 上服务进程的 `PATH` 只留系统目录；Linux 上加 `--docker debian:12-slim` 在空白容器里运行），再用本机的 Chrome 打一回合、存回放、重算、跑小赛季：
+
+```bash
+node scripts/release-check.mjs --archive dist/rico-arena-0.1.0-rc.1-windows-x64.zip
+```
+
+第三方许可清单可以单独生成：`node scripts/third-party.mjs --out THIRD_PARTY_LICENSES.txt`。
 
 ## 主题（G3）
 

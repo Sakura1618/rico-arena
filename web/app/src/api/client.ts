@@ -9,6 +9,10 @@ export interface ServerInfo {
   api: number;
   dataDir: string;
   runsRoots: string[];
+  /** Which bot runtimes the server's machine has (JavaScript needs Node.js, Python needs Python 3). */
+  runtimes?: Record<'js' | 'python', { ok: boolean; version: string; reason: string }>;
+  /** The package manifest when the server runs from an installed package. */
+  package?: { version: string; commit: string; target: string } | null;
 }
 
 export interface BotInfo {
@@ -22,6 +26,9 @@ export interface BotInfo {
   size: number;
   added: string;
   note?: string;
+  /** False when the server's machine lacks the bot's runtime; `reason` says what is missing. */
+  available?: boolean;
+  reason?: string;
 }
 
 export interface SeasonSummary {

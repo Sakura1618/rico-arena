@@ -35,7 +35,7 @@ export function Training() {
       <section className="panel" aria-label="训练列表">
         <h2>训练</h2>
         {runs.length === 0 ? (
-          <p className="muted small" style={{ margin: 0 }}>
+          <p className="muted small" style={{ margin: 0 }} data-testid="no-runs">
             没找到训练目录。服务端在这些位置找含 <code>log.jsonl</code> 的子目录：{info.runsRoots.map((r) => <code key={r}>{r}</code>)}；也可以用 <code>--runs 目录</code> 指定。
           </p>
         ) : (
