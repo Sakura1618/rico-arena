@@ -40,6 +40,8 @@ async function toSpec(id: string, bots: BotInfo[]): Promise<SeatSpec> {
     const bot = id.slice(7);
     const list = bots.length ? bots : await api.bots().catch(() => [] as BotInfo[]);
     const info = list.find((b) => b.id === bot);
+    // a remembered seat whose runtime this machine lacks plays as the built-in bot
+    if (info?.available === false) return { kind: 'builtin' };
     // trained policies run in the page, like the built-in bot; other bots on the server
     if (info?.runtime === 'policy') return { kind: 'policy', name: bot, bytes: new Uint8Array(await api.botFile(bot)) };
     return { kind: 'server', bot };

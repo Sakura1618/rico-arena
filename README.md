@@ -2,7 +2,7 @@
 
 规则确定、可复现的坦克 AI 竞技平台：强化学习与脚本 bot 同台对战，内核用 Rust 编写，同一份代码运行在训练、联赛和浏览器里。
 
-当前阶段：M7 发布候选（版本 0.1.0-rc.1，安装包见下文“安装包”一节）。规则书 v2（道具箱和七种武器）、内核 `KERNEL_VERSION` 4、协议 v2、观测 v2。计划书见 [Claude Docs](https://claude.ai/artifact/Sh8PLHohq2xdQ9ZBCxyPmN)。
+当前阶段：M7 发布候选已完成（版本 0.1.0-rc.1，报告 `docs/reports/m7.md`，安全审查 `docs/reports/security-m7.md`，上线架构 `docs/online/architecture.md`），等待 G5 验收。规则书 v2（道具箱和七种武器）、内核 `KERNEL_VERSION` 4、协议 v2、观测 v2。计划书见 [Claude Docs](https://claude.ai/artifact/Sh8PLHohq2xdQ9ZBCxyPmN)。
 
 | 路径 | 内容 |
 | --- | --- |

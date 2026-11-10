@@ -102,12 +102,12 @@ pub fn detect(root: &Path) -> Runtimes {
         None => Runtime {
             ok: false,
             version: String::new(),
-            reason: "没有找到 Node.js：JavaScript 和 TypeScript bot 需要本机装 Node.js 22.18 以上"
+            reason: "没有找到 Node.js：JavaScript 和 TypeScript bot 需要本机装 Node.js 22.18 以上，装好后重启 RicoArena"
                 .into(),
         },
         Some(v) if !node_supported(&v) => Runtime {
             ok: false,
-            reason: format!("Node.js 版本是 {v}，JavaScript 和 TypeScript bot 需要 22.18 以上"),
+            reason: format!("Node.js 版本是 {v}，JavaScript 和 TypeScript bot 需要 22.18 以上，升级后重启 RicoArena"),
             version: v,
         },
         Some(v) if !root.join("runtime/js/node_modules/acorn").is_dir() => Runtime {
@@ -127,13 +127,13 @@ pub fn detect(root: &Path) -> Runtimes {
             ok: false,
             version: String::new(),
             reason: format!(
-                "没有找到 Python 3（{}）：Python bot 需要本机装 Python 3.8 以上",
+                "没有找到 Python 3（{}）：Python bot 需要本机装 Python 3.8 以上，装好后重启 RicoArena",
                 py.join(" ")
             ),
         },
         Some(v) if !python_supported(&v) => Runtime {
             ok: false,
-            reason: format!("Python 版本是 {v}，Python bot 需要 3.8 以上"),
+            reason: format!("Python 版本是 {v}，Python bot 需要 3.8 以上，升级后重启 RicoArena"),
             version: v,
         },
         Some(v) => Runtime {

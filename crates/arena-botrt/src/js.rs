@@ -33,20 +33,25 @@ const PROBE: u32 = 24;
 /// when this Node has neither.
 pub fn permission_flag(node: &str) -> Option<&'static str> {
     static FOUND: OnceLock<Mutex<HashMap<String, Option<&'static str>>>> = OnceLock::new();
-    let mut found = FOUND.get_or_init(Default::default).lock().unwrap();
-    *found.entry(node.to_string()).or_insert_with(|| {
-        ["--permission", "--experimental-permission"]
-            .into_iter()
-            .find(|flag| {
-                Command::new(node)
-                    .args([flag, "-e", "0"])
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status()
-                    .is_ok_and(|s| s.success())
-            })
-    })
+    let found = FOUND.get_or_init(Default::default);
+    if let Some(f) = found.lock().unwrap().get(node) {
+        return *f;
+    }
+    // probed without the lock held: threads starting at once may each probe, which is
+    // harmless, rather than all waiting on one probe
+    let flag = ["--permission", "--experimental-permission"]
+        .into_iter()
+        .find(|flag| {
+            Command::new(node)
+                .args([flag, "-e", "0"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        });
+    found.lock().unwrap().insert(node.to_string(), flag);
+    flag
 }
 
 /// How to start workers.

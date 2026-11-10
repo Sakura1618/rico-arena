@@ -75,8 +75,13 @@ pub async fn check(
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .is_some_and(|c| !is_loopback(c.0));
-    if remote && (writes || (upgrade && req.uri().path() != "/api/live")) {
+    let path = req.uri().path();
+    if remote && (writes || (upgrade && path != "/api/live")) {
         return deny("only this machine may upload bots, start seasons or run bots");
+    }
+    // bot files are the user's code, not league results
+    if remote && path.starts_with("/api/bots/") && path.ends_with("/file") {
+        return deny("only this machine may download bot files");
     }
     if upgrade || writes {
         if let Some(origin) = h.get(header::ORIGIN) {
@@ -150,6 +155,10 @@ mod tests {
         );
         assert_eq!(
             status_from(lan, "GET", "/r", &[host, ("upgrade", "websocket")]).await,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            status_from(lan, "GET", "/api/bots/mine/file", &[host]).await,
             StatusCode::FORBIDDEN
         );
         // this machine, also through a dual-stack socket

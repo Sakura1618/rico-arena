@@ -278,7 +278,12 @@ async fn serve(cfg: Config) -> Result<(), String> {
         Ok(l) => l.tap_io(|tcp| {
             let _ = tcp.set_nodelay(true);
         }),
-        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && already_running(addr) => {
+        Err(e)
+            if e.kind() == std::io::ErrorKind::AddrInUse
+                && tokio::task::spawn_blocking(move || already_running(addr))
+                    .await
+                    .unwrap_or(false) =>
+        {
             println!("RicoArena is already running at {url}");
             if cfg.open_browser {
                 open_in_browser(&url);
